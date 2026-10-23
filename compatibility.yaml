@@ -269,6 +269,28 @@ connectors:
       check: false           # no Zalo Ads application available here
       discover: false
       full_refresh: false
+  # Written here, not pulled: Python in `app/connectors/openai_ads`, compiled
+  # to a declarative manifest. BETA because no OpenAI Ads account was available.
+  #
+  # What was verified without one (backend/tests/test_openai_ads_connector.py,
+  # RUN_CONNECTOR_RUNNER_TESTS=1): the runner loads the manifest and runs
+  # check, discover and read -- paging, parent ids, 30-day Insights windows,
+  # lookback and resume -- against a local mock built from the published
+  # OpenAPI document. Append + Deduped on (entity id, readable_time) was run
+  # through destination-postgres 2.0.10 into a throwaway database: no
+  # duplicate keys, revised days replaced.
+  #
+  # Nothing has been read from the real Ads API.
+  source-openai-ads:
+    image: airbyte/source-declarative-manifest
+    pinned_version: null
+    certification: BETA
+    verified:
+      spec: true
+      manifest_loads: true   # check/discover/read ran on the runner against a mock
+      check: false           # no OpenAI Ads account available here
+      discover: false
+      full_refresh: false
   source-mssql:
     image: airbyte/source-mssql
     pinned_version: "5.0.0"
