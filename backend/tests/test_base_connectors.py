@@ -294,3 +294,29 @@ def test_the_token_advice_cannot_classify_a_non_token_failure() -> None:
     assert classify(
         "Base rejected this request: INVALID_DATA."
     ).code != "SOURCE_AUTHENTICATION_FAILED"
+
+
+def test_wework_tasks_page_by_keyset_not_by_page_number() -> None:
+    """`task/list` answers `last_id` / `last_update` and `is_remain`; the next
+    page is asked for with those two values, not with a page number."""
+    from app.connectors.base_vn import WEWORK
+    stream = compile_manifest(WEWORK)["definitions"]["streams"]["task"]
+    retriever = stream["retriever"]
+    body = retriever["requester"]["request_body_data"]
+    assert retriever["requester"]["path"] == "task/list"
+    assert body["sort"] == "last_update"
+    assert "next_page_token" in body["last_id"] and "next_page_token" in body["last_update"]
+    strategy = retriever["paginator"]["pagination_strategy"]
+    assert strategy["type"] == "CursorPagination"
+    assert "is_remain" in strategy["stop_condition"]
+    assert "page_token_option" not in retriever["paginator"]
+    assert "partition_router" not in retriever
+
+
+def test_workflow_list_declares_no_page_size() -> None:
+    """`workflows/get` ignores every size parameter and answers 20; a declared
+    500 ended the walk after the first page (20 of 1,479)."""
+    from app.connectors.base_vn import WORKFLOW
+    paginator = compile_manifest(WORKFLOW)["definitions"]["streams"]["workflow"]["retriever"]["paginator"]
+    assert "page_size_option" not in paginator
+    assert "page_size" not in paginator["pagination_strategy"]

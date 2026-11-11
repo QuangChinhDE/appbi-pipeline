@@ -108,3 +108,24 @@ def test_a_refusal_in_the_body_fails_the_sync(connector) -> None:
             f["action"] == "FAIL" and "response.get('status') == 0" in f.get("predicate", "")
             for f in filters
         ), f"{connector.app}.{name}"
+
+
+def test_record_offset_paging_counts_records_not_pages() -> None:
+    """eOffice `offset` counts records; sending 0, 1, 2… as PageIncrement does
+    would re-read all but one record of every page."""
+    stream = compile_manifest(BY_KEY["source-base-office-v3"])["definitions"]["streams"]["document"]
+    paginator = stream["retriever"]["paginator"]
+    assert paginator["pagination_strategy"]["type"] == "OffsetIncrement"
+    assert paginator["page_token_option"]["field_name"] == "offset"
+    assert paginator["page_token_option"]["inject_into"] == "body_json"
+    assert paginator["page_size_option"]["field_name"] == "limit"
+
+
+def test_hiring_contacts_are_read_per_talent_pool() -> None:
+    """contact/list refuses a read without pool_id, and filters by
+    updated_from on the server."""
+    stream = compile_manifest(BY_KEY["source-base-hiring-v3"])["definitions"]["streams"]["contact"]
+    retriever = stream["retriever"]
+    assert retriever["requester"]["request_body_json"]["pool_id"] == "{{ stream_partition.pool_id }}"
+    assert retriever["partition_router"]["parent_stream_configs"][0]["stream"]["name"] == "pool"
+    assert stream["incremental_sync"]["start_time_option"]["field_name"] == "updated_from"

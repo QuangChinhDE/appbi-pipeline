@@ -33,8 +33,8 @@ installation answers on extapis.
 * `project/get`, `service/get`, `task/get` return exactly the fields of the
   list endpoints, so they are not streams.
 
-Not a stream yet: `task/get.comments` -- no task in the test workspace has a
-comment, so neither its key nor its shape could be measured.
+* `task/get.comments` takes `task_id` (`id` is refused) and pages like the
+  activity feed, at most 50 a page; comments carry their own `id`.
 
 Incremental, per the extapis rules: the cursor is the workspace's pick among
 the record's real timestamp columns. `project` sends the stored value as
@@ -86,7 +86,8 @@ _PER_SERVICE = Parent(stream="service", partition_field="service_id", stamp=True
 
 PROJECT = ExtapiConnector(
     app="project",
-    title="Project",
+    icon_url="https://basev3-static-public.base.vn/fav/project?color=6366F1%2C3B82F6%2C0EA5E9&angle=100",
+    title="Project 3.0",
     summary="Project services, projects with their boards and groups, tasks and task history from Base Project.",
     summary_vi="Loại dự án, dự án cùng board và nhóm, công việc và lịch sử công việc từ Base Project.",
     docs_url="https://rework-crm-public-apis-standard.dev.rework.site/doc/project-getting-started",
@@ -103,25 +104,21 @@ PROJECT = ExtapiConnector(
     scopes="access to the project application",
     password=True,
     body_fields=(
-        # The documented "acting user". `user_id` takes either form: a number
-        # is read as a user id, anything else as a username -- measured, both
-        # `104171` and `mytest01` return the same 12 projects. A leading `@`
-        # is refused, and so is a name with no active user behind it.
+        # The documented acting username. `mytest01` is a verified active user;
+        # a leading @ or an inactive username is refused.
         BodyField(
-            name="user_id",
+            name="username",
             kind="string",
-            title="Read as user (id or username)",
-            title_vi="Đọc dữ liệu với quyền của user (id hoặc username)",
+            title="Read as username",
+            title_vi="Đọc dữ liệu theo username",
             description=(
-                "The Base user the connector reads as: their numeric user id "
-                "or their username, without @. Project answers only with what "
+                "The Base username the connector reads as, without @. Project answers only with what "
                 "this user may see, so pick someone who sees every project, "
                 "such as an administrator. The user must be active in this "
                 "workspace."
             ),
             description_vi=(
-                "User Base mà connector dùng để đọc: user id dạng số hoặc "
-                "username (không có @). Project chỉ trả dữ liệu user này được "
+                "Username Base mà connector dùng để đọc (không có @). Project chỉ trả dữ liệu user này được "
                 "xem, nên hãy chọn người xem được mọi dự án, ví dụ quản trị "
                 "viên. User phải đang hoạt động trong workspace."
             ),
@@ -434,6 +431,30 @@ PROJECT = ExtapiConnector(
                 "changed": nullable("array", items={"type": "string"},
                                     en="Names of the fields the event changed.",
                                     description_vi="Tên các trường bị thay đổi."),
+            },
+        ),
+        # One call per task, newest first, `next_cursor.before`, at most 50 a
+        # page. No time filter (updated_from / created_from / since ignored).
+        ExtapiStream(
+            name="task_comment",
+            path="task/get.comments",
+            extract=("comments",),
+            primary_key=("id",),
+            body={"task_id": "{{ stream_partition.task_id }}"},
+            parent=Parent(stream="task", partition_field="task_id", stamp=True),
+            keyset=Keyset(keys=("before",), size=50),
+            incremental=Incremental(candidates=("created_at", "updated_at"), global_cursor=True),
+            properties={
+                "id": nullable("string", en="Comment identifier.", description_vi="Định danh bình luận."),
+                "task_id": nullable("string", en="Task the comment belongs to.",
+                                    description_vi="Công việc mà bình luận thuộc về."),
+                "user_id": nullable("integer", en="User id of the author.",
+                                    description_vi="User id người bình luận."),
+                "content": nullable("string", en="Comment text.", description_vi="Nội dung bình luận."),
+                "attachments": nullable("integer", en="Number of attachments.",
+                                        description_vi="Số tệp đính kèm."),
+                "created_at": _CREATED,
+                "updated_at": _UPDATED,
             },
         ),
     ),

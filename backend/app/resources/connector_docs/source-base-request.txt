@@ -1,0 +1,12 @@
+SOURCE: source-base-request (Base Request) — API investigation
+
+No connector is published yet. Retested on 2026-11-11 with the Request token
+and acting user `username: mytest01`:
+
+- POST /request/v1/ping -> HTTP 404, {"status":0,"error":"not_found"}
+- POST /request/v1/service/all -> HTTP 404, {"status":0,"error":"not_found"}
+- POST /request/v1/request/list -> HTTP 404, {"status":0,"error":"not_found"}
+
+The API team needs to confirm whether Request is deployed on extapis.base.vn,
+and provide the current gateway prefix/list paths. This is not an authentication
+or acting-user error.

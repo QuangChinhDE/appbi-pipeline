@@ -1,0 +1,15 @@
+SOURCE: source-base-task (Base Task 3.0) — API investigation
+
+No connector is published yet. Retested on 2026-11-11 with the Task token,
+acting user `username: mytest01`:
+
+- https://extapis.base.vn/task/v1/ping, sysinfo, service/all,
+  workload/service/all, output/service/all, task/list
+  -> HTTP 404, body "fault filter abort" (also on ping, which needs no user).
+- https://api-v3.rework.com/task/v1/ping, sysinfo, service/all
+  (access_token in the body, as the published reference documents)
+  -> HTTP 500, body "fault filter abort".
+
+The same gateway answers PONG for Workflow, Hiring and Project, so this is a
+missing Task route on the gateway, not the token or the acting user.
+Please confirm the Task v3 gateway prefix.

@@ -25,7 +25,8 @@ blanket setting. Measured across the applications reachable with a token:
     Workflow / workflow  filters to the second
     Request  / request   filters to the second
     HRM      / employee  filters to the second
-    WeWork   / task      filters to the second
+    WeWork   / task      filters to the second, but holds future-dated
+                         records (see FUTURE_DATED)
 
 `is_client_side_incremental` makes the CDK drop records at or below the window
 start after they arrive. It costs nothing at the API -- the day still crosses
@@ -56,6 +57,14 @@ ROUNDED_TO_THE_DAY = {
 FILTERS_PROPERLY = {
     ("source-base-workflow", "workflow"),
     ("source-base-request", "request"),
+}
+#: Filters to the second, but holds records dated in the future: on
+#: basevn.tech 256 of 6,969 tasks since 1790000000 carried a `last_update`
+#: up to a month ahead, and the saved cursor jumped past every real change
+#: until then. The flag drops records beyond the window end, so the cursor
+#: stays at the sync time and a future-dated task arrives once its date has
+#: passed (measured 2026-11-11: 6,713 then 1 instead of 6,969 then 0).
+FUTURE_DATED = {
     ("source-base-wework", "task"),
 }
 
@@ -65,7 +74,7 @@ def _stream(connector_key: str, stream_name: str):
     return connector, next(s for s in connector.streams if s.name == stream_name)
 
 
-@pytest.mark.parametrize("key,name", sorted(ROUNDED_TO_THE_DAY))
+@pytest.mark.parametrize("key,name", sorted(ROUNDED_TO_THE_DAY | FUTURE_DATED))
 def test_the_measured_endpoints_filter_on_this_side(key: str, name: str) -> None:
     _, stream = _stream(key, name)
     assert stream.incremental is not None
@@ -86,7 +95,7 @@ def test_it_is_off_unless_measured() -> None:
     assert Incremental().client_side is False
 
 
-@pytest.mark.parametrize("key,name", sorted(ROUNDED_TO_THE_DAY))
+@pytest.mark.parametrize("key,name", sorted(ROUNDED_TO_THE_DAY | FUTURE_DATED))
 def test_the_flag_reaches_the_manifest(key: str, name: str) -> None:
     connector, _ = _stream(key, name)
     cursor = compile_manifest(connector)["definitions"]["streams"][name]["incremental_sync"]
@@ -100,7 +109,7 @@ def test_the_others_do_not_carry_it(key: str, name: str) -> None:
     assert "is_client_side_incremental" not in cursor
 
 
-@pytest.mark.parametrize("key,name", sorted(ROUNDED_TO_THE_DAY | FILTERS_PROPERLY))
+@pytest.mark.parametrize("key,name", sorted(ROUNDED_TO_THE_DAY | FILTERS_PROPERLY | FUTURE_DATED))
 def test_the_server_is_still_asked_to_filter(key: str, name: str) -> None:
     """Client-side filtering is on top of the request, not instead of it.
     Dropping the request parameter would pull every record in the table over

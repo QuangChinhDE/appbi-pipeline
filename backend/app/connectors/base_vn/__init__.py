@@ -59,9 +59,13 @@ from .crm import CRM
 from .crm_leads import CRM_LEADS
 from .finance import INCOME
 from .hr import HIRING, HRM
+from .hiring_v3 import HIRING_V3
 from .lead import LEAD
 from .project import PROJECT
+from .office_v3 import OFFICE_V3
+from .prospect import PROSPECT
 from .sales import SALES
+from .workflow_v3 import WORKFLOW_V3
 from .schedule import SCHEDULE
 from .table import TABLE
 from .work import PAYROLL, SERVICE, WEWORK
@@ -94,6 +98,10 @@ EXTAPI_CONNECTORS: tuple[ExtapiConnector, ...] = (
     SALES,
     PROJECT,
     LEAD,
+    PROSPECT,
+    WORKFLOW_V3,
+    HIRING_V3,
+    OFFICE_V3,
 )
 
 # Checked at import, so a broken definition fails the process rather than
@@ -207,7 +215,8 @@ def stream_inventory() -> list[dict[str, Any]]:
                 "filter_param": (
                     stream.incremental.request_param if stream.incremental else None),
                 "paginated": (stream.paginate or stream.pages is not None
-                              or stream.before is not None or stream.keyset is not None),
+                              or stream.before is not None or stream.keyset is not None
+                              or stream.offset is not None),
                 "parent": stream.parent.stream if stream.parent else None,
                 "parent_field": stream.parent.partition_field if stream.parent else None,
                 "note": "",
@@ -227,7 +236,7 @@ PROVIDER = ConnectorProvider(
 
 __all__ = [
     "ACCOUNT", "BPM", "BY_KEY", "CONNECTORS", "CRM", "CRM_LEADS", "DATASET",
-    "EXTAPI_CONNECTORS", "ExtapiConnector", "HIRING", "HRM", "LEAD", "PROJECT", "SALES",
+    "EXTAPI_CONNECTORS", "ExtapiConnector", "HIRING", "HIRING_V3", "HRM", "LEAD", "OFFICE_V3", "PROJECT", "PROSPECT", "SALES", "WORKFLOW_V3",
     "INCOME", "PAYROLL", "PROVIDER", "SCHEDULE", "TABLE",
     "REQUEST", "SERVICE", "TIMEOFF", "WEWORK", "WORKFLOW",
     "BaseConnector", "ConfigField", "Incremental", "Parent", "Stream",
