@@ -129,3 +129,24 @@ def test_hiring_contacts_are_read_per_talent_pool() -> None:
     assert retriever["requester"]["request_body_json"]["pool_id"] == "{{ stream_partition.pool_id }}"
     assert retriever["partition_router"]["parent_stream_configs"][0]["stream"]["name"] == "pool"
     assert stream["incremental_sync"]["start_time_option"]["field_name"] == "updated_from"
+
+
+@pytest.mark.parametrize("connector", ALL, ids=IDS)
+def test_every_connector_ships_its_logo(connector) -> None:
+    """The source list, the source page and the pipeline header ask for
+    `/connectors/<key>/icon.svg` and never see `icon_url`; without the
+    vendored file they fall back to a blank glyph."""
+    from pathlib import Path
+    icons = Path(__file__).resolve().parents[1] / "app" / "resources" / "connector_icons"
+    assert (icons / f"{connector.connector_key}.svg").is_file(), connector.connector_key
+
+
+def test_hiring_stages_and_interviews_are_read_per_parent() -> None:
+    """stage/list needs an opening (or pipeline) id, interview/list a
+    candidate id; neither answers without one."""
+    streams = compile_manifest(BY_KEY["source-base-hiring-v3"])["definitions"]["streams"]
+    stage, interview = streams["stage"]["retriever"], streams["interview"]["retriever"]
+    assert stage["requester"]["request_body_json"]["opening_id"] == "{{ stream_partition.opening_id }}"
+    assert stage["partition_router"]["parent_stream_configs"][0]["stream"]["name"] == "opening"
+    assert interview["requester"]["request_body_json"]["candidate_id"] == "{{ stream_partition.candidate_id }}"
+    assert interview["partition_router"]["parent_stream_configs"][0]["stream"]["name"] == "candidate"

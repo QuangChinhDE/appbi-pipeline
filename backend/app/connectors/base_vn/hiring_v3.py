@@ -80,5 +80,39 @@ HIRING_V3 = ExtapiConnector(
             "phone": nullable("string", en="Blocked phone number.", description_vi="Số điện thoại bị chặn."),
             "created_at": _TIME("Creation time in Unix seconds.", description_vi="Thời điểm tạo, Unix timestamp (giây)."),
             "updated_at": _TIME("Update time in Unix seconds.", description_vi="Thời điểm cập nhật, Unix timestamp (giây).")}),
+        # stage/list needs service_id or opening_id; there is no pipeline
+        # list, so it is read per opening. Openings of one pipeline return the
+        # same stages: deduplicate on id.
+        ExtapiStream("stage", "stage/list", ("stages",), ("id",),
+                     body={"opening_id": "{{ stream_partition.opening_id }}"},
+                     parent=Parent(stream="opening", partition_field="opening_id"),
+                     properties={
+            "id": _ID, "name": _NAME,
+            "service_id": nullable("string", en="Hiring pipeline id.", description_vi="Định danh pipeline tuyển dụng."),
+            "report_key": nullable("string", en="Reporting key of the stage.", description_vi="Khóa báo cáo của giai đoạn."),
+            "order_index": nullable("integer", en="Position in the pipeline.", description_vi="Thứ tự trong pipeline."),
+            "created_at": _TIME("Creation time in Unix seconds.", description_vi="Thời điểm tạo, Unix timestamp (giây)."),
+            "updated_at": _TIME("Update time in Unix seconds.", description_vi="Thời điểm cập nhật, Unix timestamp (giây).")}),
+        # interview/list needs candidate_id and answers unpaged. No change
+        # timestamp (`time` is when it takes place), so full refresh only.
+        ExtapiStream("interview", "interview/list", ("interviews",), ("id",),
+                     body={"candidate_id": "{{ stream_partition.candidate_id }}"},
+                     parent=Parent(stream="candidate", partition_field="candidate_id"),
+                     properties={
+            "id": _ID, "name": _NAME,
+            "candidate_id": nullable("string", en="Candidate id.", description_vi="Định danh ứng viên."),
+            "opening_id": nullable("string", en="Opening id.", description_vi="Định danh vị trí tuyển dụng."),
+            "service_id": nullable("string", en="Hiring pipeline id.", description_vi="Định danh pipeline tuyển dụng."),
+            "interview_service_id": nullable("string", en="Interview service id.", description_vi="Định danh service phỏng vấn."),
+            "type": nullable("string", en="Interview type, e.g. video.", description_vi="Hình thức phỏng vấn, ví dụ video."),
+            "time": _TIME("Scheduled start in Unix seconds.", description_vi="Thời điểm bắt đầu, Unix timestamp (giây)."),
+            "duration": nullable("integer", en="Duration in minutes.", description_vi="Thời lượng (phút)."),
+            "status": nullable("string", en="Interview status.", description_vi="Trạng thái buổi phỏng vấn."),
+            "confirmed": nullable("string", en="Candidate confirmation.", description_vi="Xác nhận của ứng viên."),
+            "starred": nullable("integer", en="Whether starred.", description_vi="Cho biết được gắn sao."),
+            "score": nullable("number", en="Score.", description_vi="Điểm."),
+            "location": nullable("string", en="Location or meeting link.", description_vi="Địa điểm hoặc link họp."),
+            "interviewers": nullable("array", items={"type": "string"}, en="Interviewer user ids.", description_vi="Các user phỏng vấn."),
+            "user_id": nullable("integer", en="Owner user id.", description_vi="User phụ trách.")}),
     ),
 )
