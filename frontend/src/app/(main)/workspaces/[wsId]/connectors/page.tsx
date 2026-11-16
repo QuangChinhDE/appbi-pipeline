@@ -153,6 +153,7 @@ export default function ConnectorsPage() {
                       <div className="flex items-center gap-2.5">
                         <ConnectorIcon
                           icon={connector.icon}
+                          iconUrl={connector.icon_url}
                           connectorKey={connector.connector_key}
                           size="md"
                         />
