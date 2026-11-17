@@ -40,7 +40,10 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any
 
-from ._shared import KNOWN_DOMAINS, MANIFEST_VERSION, USER_AGENT
+from ._shared import DOMAIN_PATTERN, KNOWN_DOMAINS, MANIFEST_VERSION, USER_AGENT
+
+#: Catalogue heading of the extapis gateway applications (Base 3.0).
+CATEGORY = "Base 3.0"
 
 JsonSchema = dict[str, Any]
 
@@ -656,15 +659,15 @@ def connection_specification(connector: ExtapiConnector) -> JsonSchema:
             "type": "string",
             "title": "Base domain",
             "title_vi": "Tên miền Base",
-            "enum": list(KNOWN_DOMAINS),
-            "default": KNOWN_DOMAINS[0],
+            "pattern": DOMAIN_PATTERN,
+            "examples": list(KNOWN_DOMAINS),
             "description": (
-                "Which Base installation issued the key. A key from one is "
-                "refused by the other with 401."
+                "Domain of your Base installation, e.g. base.vn or base.com.vn. "
+                "A key issued on one installation is refused by another with 401."
             ),
             "description_vi": (
-                "Key được cấp trên bản Base nào. Key của bản này bị bản kia "
-                "từ chối với lỗi 401."
+                "Tên miền Base của bạn, ví dụ base.vn hoặc base.com.vn. Key cấp "
+                "trên bản này bị bản khác từ chối với lỗi 401."
             ),
             "order": 1,
         },
@@ -687,7 +690,7 @@ def connection_specification(connector: ExtapiConnector) -> JsonSchema:
             "order": order,
         }
         order += 1
-    required = ["api_token"]
+    required = ["api_token", "domain"]
     for body_field in connector.body_fields:
         properties[body_field.name] = {
             "type": body_field.kind,
@@ -816,7 +819,7 @@ def catalogue_entry(connector: ExtapiConnector, runner_repository: str,
         "connector_key": connector.connector_key,
         "display_name": connector.title,
         "connector_type": "SOURCE",
-        "category": "Base.vn",
+        "category": CATEGORY,
         "description": connector.summary,
         "description_vi": connector.summary_vi,
         "icon": connector.connector_key,

@@ -52,7 +52,7 @@ _FIELD = {
 
 DATASET = ExtapiConnector(
     app="dataset",
-    title="Dataset",
+    title="Dataset 3.0",
     summary=(
         "Datasets, their fields and records from Base Dataset. Records are "
         "capped at 50 per dataset until the API documents paging."

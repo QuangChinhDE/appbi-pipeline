@@ -374,6 +374,8 @@ DEFAULT_DOMAIN = "base.com.vn"
 # Getting it wrong is expensive to diagnose, which is why the field's
 # description says so plainly: Base answers a token from the other
 # installation with a message indistinguishable from an expired token.
+DOMAIN_PATTERN = r"^(?!localhost$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$"
+
 KNOWN_DOMAINS = ("base.vn", "base.com.vn")
 
 
@@ -849,20 +851,19 @@ def connection_specification(connector: BaseConnector) -> JsonSchema:
             "order": 0,
         },
     }
-    required = [connector.token_field]
+    required = [connector.token_field, "domain"]
 
     properties["domain"] = {
         "type": "string",
         "title": "Base domain",
         "title_vi": "Tên miền Base",
-        # An enum, so the form renders a dropdown rather than a free-text box.
-        # These are two separate installations with separate accounts, and a
-        # token from one is refused by the other with a message that reads
-        # exactly like an expired token -- which cost most of a debugging
-        # session to work out. Two choices instead of a text field removes the
-        # typo and names the alternative.
-        "enum": list(connector.domains),
-        "default": connector.domains[0],
+        # Free text, filled in by the user: tenants live on more installations
+        # than we know of (base.vn, base.com.vn, basevn.tech, ...). The
+        # pattern only admits a public-looking hostname -- no IP, no
+        # localhost, no port or path -- so the field cannot point the
+        # connector at an internal address.
+        "pattern": DOMAIN_PATTERN,
+        "examples": list(connector.domains),
         "description": (
             "Which Base installation this account lives on. base.vn is the "
             "main one; base.com.vn is a separate installation with separate "

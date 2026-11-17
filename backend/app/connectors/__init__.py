@@ -62,14 +62,23 @@ class ConnectorProvider:
     title: str
     #: Registry rows, in the same shape as the bundled connector registry.
     entries: Callable[[], list[dict[str, Any]]]
+    #: Further headings this provider owns, for a group that ships two
+    #: generations side by side (Base 1.0 and Base 3.0). Owned exclusively,
+    #: like `category`.
+    extra_categories: tuple[str, ...] = ()
+
+    @property
+    def categories(self) -> tuple[str, ...]:
+        return (self.category, *self.extra_categories)
 
     def __post_init__(self) -> None:
         if not self.key or not self.category:
             raise ValueError(f"{self.key or '?'}: key and category are required")
-        if self.category in RESERVED_CATEGORIES:
-            raise ValueError(
-                f"{self.key}: category {self.category!r} is one Airbyte's registry "
-                f"already uses; pick a name that identifies who maintains these")
+        for category in self.categories:
+            if category in RESERVED_CATEGORIES:
+                raise ValueError(
+                    f"{self.key}: category {category!r} is one Airbyte's registry "
+                    f"already uses; pick a name that identifies who maintains these")
 
 
 @lru_cache(maxsize=1)
@@ -108,11 +117,12 @@ def _refuse_collisions(found: list[ConnectorProvider]) -> None:
     by_category: dict[str, str] = {}
     by_key: dict[str, str] = {}
     for provider in found:
-        owner = by_category.setdefault(provider.category, provider.key)
-        if owner != provider.key:
-            raise ValueError(
-                f"category {provider.category!r} is claimed by both {owner!r} "
-                f"and {provider.key!r}")
+        for category in provider.categories:
+            owner = by_category.setdefault(category, provider.key)
+            if owner != provider.key:
+                raise ValueError(
+                    f"category {category!r} is claimed by both {owner!r} "
+                    f"and {provider.key!r}")
         for entry in provider.entries():
             key = entry["connector_key"]
             previous = by_key.setdefault(key, provider.key)
@@ -120,11 +130,11 @@ def _refuse_collisions(found: list[ConnectorProvider]) -> None:
                 raise ValueError(
                     f"connector {key!r} is shipped by both {previous!r} and "
                     f"{provider.key!r}")
-            if entry.get("category") != provider.category:
+            if entry.get("category") not in provider.categories:
                 raise ValueError(
                     f"{provider.key}: {key} declares category "
                     f"{entry.get('category')!r} but the provider owns "
-                    f"{provider.category!r}")
+                    f"{', '.join(map(repr, provider.categories))}")
 
 
 def catalogue_entries() -> list[dict[str, Any]]:

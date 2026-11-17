@@ -151,7 +151,7 @@ def _segments(name: str, path: str, extract: str) -> ExtapiStream:
 
 SALES = ExtapiConnector(
     app="sales",
-    title="Sales",
+    title="Sales 3.0",
     summary="Pipelines, stages, deals, accounts, contacts, segments and the work stream from Base Sales.",
     summary_vi="Pipeline, stage, deal, account, contact, segment và luồng công việc từ Base Sales.",
     docs_url="https://rework-crm-public-apis-standard.dev.rework.site/",
