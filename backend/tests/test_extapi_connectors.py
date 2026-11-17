@@ -150,3 +150,19 @@ def test_hiring_stages_and_interviews_are_read_per_parent() -> None:
     assert stage["partition_router"]["parent_stream_configs"][0]["stream"]["name"] == "opening"
     assert interview["requester"]["request_body_json"]["candidate_id"] == "{{ stream_partition.candidate_id }}"
     assert interview["partition_router"]["parent_stream_configs"][0]["stream"]["name"] == "candidate"
+
+
+def test_booking_pages_at_the_server_maximum_in_update_order() -> None:
+    """booking/list takes `page` from 0 and `per_page` up to 100 (101 is
+    `invalid_data`), and is walked in `updated_at` order so a booking changed
+    mid-walk is re-read rather than skipped. The key names the tenant: no
+    username in the body."""
+    stream = compile_manifest(BY_KEY["source-base-booking-v3"])["definitions"]["streams"]["booking"]
+    retriever = stream["retriever"]
+    paginator = retriever["paginator"]
+    assert paginator["page_size_option"]["field_name"] == "per_page"
+    assert paginator["page_token_option"]["field_name"] == "page"
+    assert paginator["pagination_strategy"]["page_size"] == 100
+    assert paginator["pagination_strategy"]["start_from_page"] == 0
+    assert retriever["requester"]["request_body_json"] == {"sort_by": "updated_at", "sort_order": "asc"}
+    assert stream["incremental_sync"]["start_time_option"]["field_name"] == "updated_from"

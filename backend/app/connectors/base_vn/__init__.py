@@ -52,6 +52,7 @@ from ._shared import (
     ConfigField, Incremental, Parent, Stream, compile_manifest,
     connection_specification,
 )
+from .booking_v3 import BOOKING_V3
 from .bpm import BPM
 from .core import ACCOUNT, REQUEST, TIMEOFF, WORKFLOW
 from .dataset import DATASET
@@ -102,6 +103,7 @@ EXTAPI_CONNECTORS: tuple[ExtapiConnector, ...] = (
     WORKFLOW_V3,
     HIRING_V3,
     OFFICE_V3,
+    BOOKING_V3,
 )
 
 # Checked at import, so a broken definition fails the process rather than
@@ -236,7 +238,7 @@ PROVIDER = ConnectorProvider(
 
 __all__ = [
     "ACCOUNT", "BPM", "BY_KEY", "CONNECTORS", "CRM", "CRM_LEADS", "DATASET",
-    "EXTAPI_CONNECTORS", "ExtapiConnector", "HIRING", "HIRING_V3", "HRM", "LEAD", "OFFICE_V3", "PROJECT", "PROSPECT", "SALES", "WORKFLOW_V3",
+    "BOOKING_V3", "EXTAPI_CONNECTORS", "ExtapiConnector", "HIRING", "HIRING_V3", "HRM", "LEAD", "OFFICE_V3", "PROJECT", "PROSPECT", "SALES", "WORKFLOW_V3",
     "INCOME", "PAYROLL", "PROVIDER", "SCHEDULE", "TABLE",
     "REQUEST", "SERVICE", "TIMEOFF", "WEWORK", "WORKFLOW",
     "BaseConnector", "ConfigField", "Incremental", "Parent", "Stream",
