@@ -298,6 +298,11 @@ class Stream:
     #: because most Base endpoints treat an explicit page on the first call as
     #: a filter rather than an offset.
     page_on_first_request: bool = False
+    #: Keyset paging instead of page numbers: these top-level response fields
+    #: are sent back as body fields of the same name, until `is_remain` is
+    #: false. WeWork `task/list` answers `last_id` / `last_update`; empty
+    #: values on the first request are accepted (measured).
+    keyset: tuple[str, ...] = ()
     #: Extra body fields this endpoint requires.
     body: dict[str, str] = field(default_factory=dict)
     #: A one-line note on why this stream exists, shown in the catalogue and in
@@ -613,6 +618,26 @@ def _error_handler() -> dict[str, Any]:
 def _paginator(stream: Stream) -> dict[str, Any]:
     if not stream.paginate:
         return {"type": "NoPagination"}
+    if stream.keyset:
+        # The page token is the object of keyset values; `_keyset_body`
+        # spreads it into the form body.
+        token = ", ".join(f"'{k}': response.get('{k}')" for k in stream.keyset)
+        return {
+            "type": "DefaultPaginator",
+            "page_size_option": {
+                "type": "RequestOption",
+                "field_name": stream.page_size_field or "limit",
+                "inject_into": "body_data",
+            },
+            "pagination_strategy": {
+                "type": "CursorPagination",
+                "page_size": stream.page_size,
+                "cursor_value": "{{ {" + token + "} }}",
+                "stop_condition": (
+                    "{{ not response.get('is_remain') or not last_page_size }}"
+                ),
+            },
+        }
     return {
         "type": "DefaultPaginator",
         **({"page_size_option": {
@@ -727,6 +752,9 @@ def _stream_manifest(connector: BaseConnector, stream: Stream) -> dict[str, Any]
         if extra.send_in_body:
             body[extra.name] = "{{ config['" + extra.name + "'] }}"
     body.update(stream.body)
+    for key in stream.keyset:
+        body[key] = ("{{ (next_page_token.get('next_page_token') or {}).get('" + key
+                     + "', '') if next_page_token else '' }}")
 
     retriever: dict[str, Any] = {
         "type": "SimpleRetriever",

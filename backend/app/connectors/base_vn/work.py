@@ -61,36 +61,21 @@ WEWORK = BaseConnector(
             note="Departments.",
         ),
         Stream(
-            name="task", path="task/project", collection=("tasks",),
-            parent=Parent(stream="project", inject="id"),
-            # Same shape as `ticket`, same measurement: `task/project` without
-            # a project answers "Invalid data", so all projects means one
-            # request per project. Tasks are the largest table here, so
-            # narrowing this is the single biggest lever a workspace has.
-            scope=Scope(
-                config_key="project_ids",
-                field="id",
-                title="Only these projects",
-                title_vi="Chỉ những dự án này",
-                description=(
-                    "Leave it empty to read tasks from every project. Add a "
-                    "project id to read only that one — the ids are in the "
-                    "`project` table this connector also syncs."
-                ),
-                description_vi=(
-                    "Để trống là lấy công việc của tất cả dự án. Thêm id dự "
-                    "án nào thì chỉ lấy dự án đó — id nằm trong bảng "
-                    "`project` mà chính connector này cũng đồng bộ."
-                ),
-            ),
-            # Incremental on a substream: Airbyte keeps the cursor per
-            # partition, so each project advances on its own high-water mark
-            # rather than sharing one. Worth it here because tasks are the
-            # largest table in the application by a wide margin.
-            incremental=Incremental(field="last_update", param="updated_from"),
+            # `task/list` (extapi/v3) reads every task in the workspace in one
+            # walk, ordered by `last_update` ascending, and pages by keyset:
+            # each response carries `last_id` / `last_update`, sent back for
+            # the next page until `is_remain` is false. It replaced one
+            # `task/project` call per project. It takes no project filter
+            # (project_id / id / project / pid ignored, measured 2026-11-11),
+            # so "only these projects" no longer applies; `project_id` is on
+            # every record. `limit` is capped at 500 by the server.
+            name="task", path="task/list", collection=("tasks",),
+            keyset=("last_id", "last_update"),
+            body={"sort": "last_update"},
+            incremental=Incremental(field="last_update", param="updated_from", client_side=True),
             fields={"name": "string", "project_id": "string",
                     "status": "string", "assignee_id": "string"},
-            note="Tasks, read per project. The fact table.",
+            note="Tasks across the workspace, keyset-paged. The fact table.",
         ),
         Stream(
             name="topic", path="topic/list", collection=("topics",),

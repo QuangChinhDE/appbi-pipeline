@@ -70,7 +70,7 @@ _PER_SERVICE = Parent(stream="service", partition_field="service_id", stamp=True
 
 LEAD = ExtapiConnector(
     app="lead",
-    title="Lead",
+    title="Lead 3.0",
     summary="Lead services with their fields, stages and sources, leads and lead activity from Base Lead.",
     summary_vi="Service lead cùng trường, giai đoạn, nguồn; lead và hoạt động của lead từ Base Lead.",
     docs_url="https://rework-crm-public-apis-standard.dev.rework.site/category/lead",
@@ -91,18 +91,16 @@ LEAD = ExtapiConnector(
         # service/get.stages, and the person whose view of mail entries
         # `lead/feed/list` returns. Either form works (measured: mytest01).
         BodyField(
-            name="user_id",
-            title="Read as user (id or username)",
-            title_vi="Đọc dữ liệu với quyền của user (id hoặc username)",
+            name="username",
+            title="Read as username",
+            title_vi="Đọc dữ liệu theo username",
             description=(
-                "The Base user the connector reads as: numeric user id or "
-                "username, without @. Field and stage definitions require it, "
+                "The Base username the connector reads as, without @. Field and stage definitions require it, "
                 "and lead activity includes this user's mail entries. The user "
                 "must be active in this workspace."
             ),
             description_vi=(
-                "User Base mà connector dùng để đọc: user id dạng số hoặc "
-                "username (không có @). Bắt buộc để đọc định nghĩa trường và "
+                "Username Base mà connector dùng để đọc (không có @). Bắt buộc để đọc định nghĩa trường và "
                 "giai đoạn; hoạt động của lead sẽ gồm cả email của user này. "
                 "User phải đang hoạt động trong workspace."
             ),
