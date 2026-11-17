@@ -52,6 +52,7 @@ from ._shared import (
     ConfigField, Incremental, Parent, Stream, compile_manifest,
     connection_specification,
 )
+from .booking_v3 import BOOKING_V3
 from .bpm import BPM
 from .core import ACCOUNT, REQUEST, TIMEOFF, WORKFLOW
 from .dataset import DATASET
@@ -102,12 +103,17 @@ EXTAPI_CONNECTORS: tuple[ExtapiConnector, ...] = (
     WORKFLOW_V3,
     HIRING_V3,
     OFFICE_V3,
+    BOOKING_V3,
 )
 
 # Checked at import, so a broken definition fails the process rather than
 # reaching a customer's catalogue and failing at sync time.
 for _connector in (*CONNECTORS, *EXTAPI_CONNECTORS):
     _connector.validate()
+
+#: Catalogue headings. Generation, not vendor: both are Base.vn.
+CATEGORY_V1 = "Base 1.0"
+CATEGORY_V3 = _extapi.CATEGORY
 
 BY_KEY: dict[str, BaseConnector | ExtapiConnector] = {
     c.connector_key: c for c in (*CONNECTORS, *EXTAPI_CONNECTORS)
@@ -135,7 +141,7 @@ def catalogue_entries() -> list[dict[str, Any]]:
             "connector_key": connector.connector_key,
             "display_name": connector.title,
             "connector_type": "SOURCE",
-            "category": "Base.vn",
+            "category": CATEGORY_V1,
             "description": connector.summary,
             "description_vi": connector.summary_vi,
             "icon": connector.connector_key,
@@ -224,18 +230,21 @@ def stream_inventory() -> list[dict[str, Any]]:
     return rows
 
 
-#: How `app.connectors` finds this group. The category is owned exclusively by
-#: Base.vn -- see `RESERVED_CATEGORIES` for why it may not be `API`.
+#: How `app.connectors` finds this group. Two headings, both owned exclusively
+#: by Base.vn -- see `RESERVED_CATEGORIES` for why neither may be `API`:
+#: "Base 1.0" for the per-app hosts (`<app>.<domain>/extapi/v1`), "Base 3.0"
+#: for the extapis gateway applications (`extapis.<domain>/<app>/v1`).
 PROVIDER = ConnectorProvider(
     key="base_vn",
-    category="Base.vn",
+    category=CATEGORY_V1,
+    extra_categories=(CATEGORY_V3,),
     title="Base.vn",
     entries=catalogue_entries,
 )
 
 
 __all__ = [
-    "ACCOUNT", "BPM", "BY_KEY", "CONNECTORS", "CRM", "CRM_LEADS", "DATASET",
+    "ACCOUNT", "BOOKING_V3", "BPM", "BY_KEY", "CONNECTORS", "CRM", "CRM_LEADS", "DATASET",
     "EXTAPI_CONNECTORS", "ExtapiConnector", "HIRING", "HIRING_V3", "HRM", "LEAD", "OFFICE_V3", "PROJECT", "PROSPECT", "SALES", "WORKFLOW_V3",
     "INCOME", "PAYROLL", "PROVIDER", "SCHEDULE", "TABLE",
     "REQUEST", "SERVICE", "TIMEOFF", "WEWORK", "WORKFLOW",
