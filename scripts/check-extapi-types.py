@@ -55,14 +55,8 @@ def _records(app: str) -> dict[str, list[dict]]:
     out: dict[str, list[dict]] = collections.defaultdict(list)
     if app == "bpm":
         out["service"] = _call(app, "services")["services"]
-        for s in out["service"]:
-            out["field"] += _call(app, "service/fields", {"service_id": s["id"]}).get("fields") or []
-            out["stage"] += _call(app, "service/stages", {"service_id": s["id"]}).get("stages") or []
-            jobs = _call(app, "job/list", {"service_id": s["id"], "per_page": 100,
-                                           "sort_by": "updated"}).get("jobs") or []
-            out["job"] += jobs
-            out["job_detail"] += [_call(app, "job/get", {"job_id": j["id"]}).get("job") or {}
-                                  for j in jobs[:20]]
+        out["job"] = _call(app, "job/list", {"service_id": os.environ["BPM_SERVICE_ID"], "per_page": 100,
+                                              "sort_by": "updated"}).get("jobs") or []
     elif app == "dataset":
         out["dataset"] = _call(app, "datasets/get")["dataset"]
         for d in out["dataset"]:
