@@ -23,7 +23,7 @@ def test_registered_like_every_other_base_connector(connector) -> None:
     assert BY_KEY[connector.connector_key] is connector
     assert connector.connector_key in manifests()
     entry = next(e for e in catalogue_entries() if e["connector_key"] == connector.connector_key)
-    assert entry["category"] == "Base.vn"
+    assert entry["category"] == "Base 3.0"
     assert entry["stream_count"] == len(connector.streams)
 
 
@@ -150,3 +150,37 @@ def test_hiring_stages_and_interviews_are_read_per_parent() -> None:
     assert stage["partition_router"]["parent_stream_configs"][0]["stream"]["name"] == "opening"
     assert interview["requester"]["request_body_json"]["candidate_id"] == "{{ stream_partition.candidate_id }}"
     assert interview["partition_router"]["parent_stream_configs"][0]["stream"]["name"] == "candidate"
+
+
+def test_booking_pages_at_the_server_maximum_in_update_order() -> None:
+    """booking/list takes `page` from 0 and `per_page` up to 100 (101 is
+    `invalid_data`), and is walked in `updated_at` order so a booking changed
+    mid-walk is re-read rather than skipped. The key names the tenant: no
+    username in the body."""
+    stream = compile_manifest(BY_KEY["source-base-booking-v3"])["definitions"]["streams"]["booking"]
+    retriever = stream["retriever"]
+    paginator = retriever["paginator"]
+    assert paginator["page_size_option"]["field_name"] == "per_page"
+    assert paginator["page_token_option"]["field_name"] == "page"
+    assert paginator["pagination_strategy"]["page_size"] == 100
+    assert paginator["pagination_strategy"]["start_from_page"] == 0
+    assert retriever["requester"]["url_base"].endswith("/booking/v1/")
+    assert retriever["requester"]["request_body_json"] == {"sort_by": "updated_at", "sort_order": "asc"}
+    assert stream["incremental_sync"]["start_time_option"]["field_name"] == "updated_from"
+
+
+def test_base_generations_are_separate_catalogue_headings() -> None:
+    """Base 3.0 (extapis gateway, Dataset included) apart from Base 1.0."""
+    from app.connectors.base_vn import CONNECTORS, EXTAPI_CONNECTORS, catalogue_entries
+    by_key = {e["connector_key"]: e["category"] for e in catalogue_entries()}
+    v3 = {c.connector_key for c in EXTAPI_CONNECTORS}
+    assert {"source-base-dataset", "source-base-bpm", "source-base-sales",
+            "source-base-booking-v3"} <= v3
+    assert all(by_key[k] == "Base 3.0" for k in v3)
+    assert all(by_key[c.connector_key] == "Base 1.0" for c in CONNECTORS)
+
+
+def test_one_provider_may_own_both_base_headings() -> None:
+    from app.connectors import providers
+    base = next(p for p in providers() if p.key == "base_vn")
+    assert base.categories == ("Base 1.0", "Base 3.0")

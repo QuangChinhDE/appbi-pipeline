@@ -43,22 +43,23 @@ def test_primary_domain_leads_the_known_list() -> None:
 
 
 @pytest.mark.parametrize("connector", ALL, ids=IDS)
-def test_every_connector_offers_both_installations(connector) -> None:
-    """Both Base installations exist, with separate accounts, and only the
-    customer knows which they are on. A connector that offers one of them
-    leaves those customers with no way to connect at all -- which is what the
-    two CRM connectors did: their enum held `basecrm.vn` and `base.vn` and
-    nothing else."""
-    choices = connection_specification(connector)["properties"]["domain"]["enum"]
-    assert PRIMARY_DOMAIN in choices, connector.app
-    assert SECOND_DOMAIN in choices, connector.app
+def test_domain_is_free_text_and_required(connector) -> None:
+    spec = connection_specification(connector)
+    domain = spec["properties"]["domain"]
+    assert "enum" not in domain and "default" not in domain, connector.app
+    assert "domain" in spec["required"], connector.app
+    assert PRIMARY_DOMAIN in domain["examples"]
 
 
-@pytest.mark.parametrize("connector", ALL, ids=IDS)
-def test_the_default_is_the_primary_installation(connector) -> None:
-    spec = connection_specification(connector)["properties"]["domain"]
-    assert spec["default"] == PRIMARY_DOMAIN, connector.app
-    assert spec["default"] in spec["enum"]
+@pytest.mark.parametrize("host,ok", [
+    ("base.vn", True), ("base.com.vn", True), ("basevn.tech", True),
+    ("localhost", False), ("127.0.0.1", False), ("10.0.0.5", False), ("intranet", False),
+    ("base.vn:8080", False), ("base.vn/x", False), ("evil.com@base.vn", False), ("BASE.VN", False),
+])
+def test_domain_pattern_rejects_internal_hosts(host, ok) -> None:
+    import re
+    from app.connectors.base_vn._shared import DOMAIN_PATTERN
+    assert bool(re.match(DOMAIN_PATTERN, host)) is ok
 
 
 @pytest.mark.parametrize("connector", ALL, ids=IDS)

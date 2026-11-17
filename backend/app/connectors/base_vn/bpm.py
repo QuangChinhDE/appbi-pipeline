@@ -100,7 +100,7 @@ _PER_SERVICE = Parent(stream="service", partition_field="service_id", stamp=True
 
 BPM = ExtapiConnector(
     app="bpm",
-    title="BPM",
+    title="BPM 3.0",
     summary="Services, their fields and steps, and jobs with their current steps from Base BPM.",
     summary_vi="Service, field, step, job và step hiện tại của job từ Base BPM.",
     docs_url="https://bpm.base.vn/",

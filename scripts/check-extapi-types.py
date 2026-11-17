@@ -34,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 from app.connectors.base_vn import EXTAPI_CONNECTORS  # noqa: E402
 
 KEY_ENV = {"bpm": "BPM_KEY", "dataset": "DATASET_KEY", "sales": "SALES_KEY",
-           "project": "PROJECT_KEY", "lead": "LEAD_KEY"}
+           "project": "PROJECT_KEY", "lead": "LEAD_KEY", "booking": "BOOKING_KEY"}
 #: Applications that answer as a person.
 NEEDS_USER = {"project", "lead"}
 
@@ -99,6 +99,14 @@ def _records(app: str) -> dict[str, list[dict]]:
             out["task"] += tasks
             for t in tasks[:40]:
                 out["task_activity"] += _call(app, "task/get.activity", {"task_id": t["id"], "limit": 100}).get("events") or []
+    elif app == "booking":
+        page = 0
+        while True:
+            body = _call(app, "booking/list", {"page": page, "per_page": 100})
+            out["booking"] += body.get("bookings") or []
+            if not body.get("has_more"):
+                break
+            page += 1
     elif app == "lead":
         out["service"] = (_call(app, "service/all", {"limit": 200})["services"]
                           + _call(app, "service/all", {"limit": 200, "metatype": "events"})["services"])
@@ -161,8 +169,8 @@ def main(apps: list[str]) -> int:
     for connector in EXTAPI_CONNECTORS:
         if apps and connector.app not in apps:
             continue
-        if not os.environ.get(KEY_ENV[connector.app]):
-            print(f"{connector.app}: skipped, {KEY_ENV[connector.app]} not set")
+        if not os.environ.get(KEY_ENV.get(connector.app, "")):
+            print(f"{connector.app}: skipped, {KEY_ENV.get(connector.app, 'no key variable')} not set")
             continue
         data = _records(connector.app)
         for stream in connector.streams:
