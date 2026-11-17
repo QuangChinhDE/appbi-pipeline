@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A neutral mark for OpenAI Advertising: a dark tile with a rising bar chart,
+     drawn here rather than lifted from a brand asset. -->
+<svg width="64" height="64" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+<rect width="64" height="64" rx="14" fill="#0D0D0D"/>
+<rect x="15" y="36" width="8" height="14" rx="2" fill="#FFFFFF"/>
+<rect x="28" y="27" width="8" height="23" rx="2" fill="#FFFFFF"/>
+<rect x="41" y="16" width="8" height="34" rx="2" fill="#10A37F"/>
+</svg>

@@ -52,6 +52,12 @@ WORKFLOW = BaseConnector(
         Stream(
             name="workflow", path="workflows/get", collection=("workflows",),
             page_field="page_id",
+            # `workflows/get` ignores every page-size name (limit,
+            # items_per_page, num_per_page, per_page, page_size) and always
+            # answers 20. Declaring 500 stopped after the first page: 20 of
+            # 1,479 workflows on basevn.tech. With no size declared the walk
+            # ends on the empty page: 74 pages, 1,479 unique (2026-11-11).
+            page_size_field=None,
             incremental=Incremental(),
             fields={"name": "string"},
             note="The workflow definitions.",

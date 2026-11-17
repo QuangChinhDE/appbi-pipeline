@@ -140,6 +140,21 @@ class PageNumber:
 
 
 @dataclass(frozen=True)
+class Offset:
+    """Record-offset paging: `offset` counts records, not pages.
+
+    eOffice `doc/list` answers `offset`, `limit`, `total` and `has_more`;
+    walking 107 documents at 1 a page with `offset` += 1 returned each once,
+    and at 100 a page took 2 requests (measured 2026-11-11). `PageNumber`
+    would send 0, 1, 2… and re-read all but one record of every page.
+    """
+
+    size: int
+    offset_param: str = "offset"
+    size_param: str = "limit"
+
+
+@dataclass(frozen=True)
 class Before:
     """Walk back in time: each page asks for records older than the last one.
 
@@ -213,8 +228,10 @@ class ExtapiStream:
     pages: PageNumber | None = None
     #: Or paging back in time by a timestamp bound.
     before: Before | None = None
-    #: Or keyset paging on one value of `next_cursor`. At most one of the four.
+    #: Or keyset paging on one value of `next_cursor`.
     keyset: Keyset | None = None
+    #: Or record-offset paging. At most one of the five.
+    offset: Offset | None = None
 
 
 @dataclass(frozen=True)
@@ -233,6 +250,8 @@ class BodyField:
     description_vi: str
     kind: str = "string"
     required: bool = True
+    #: A non-secret safe default shown in the source form.
+    default: Any | None = None
 
 
 @dataclass(frozen=True)
@@ -250,6 +269,11 @@ class ExtapiConnector:
     key_help: str
     key_help_vi: str
     scopes: str
+    #: Catalogue identity when a public API shares an app name with a legacy
+    #: connector. It never changes the gateway path (`app`).
+    connector_id: str | None = None
+    #: Optional product-owned image shown on the connector card.
+    icon_url: str = ""
     #: Offer `X-API-PASSWORD`, for keys issued with one.
     password: bool = False
     #: Settings sent in every request body; see `BodyField`.
@@ -258,7 +282,7 @@ class ExtapiConnector:
 
     @property
     def connector_key(self) -> str:
-        return f"source-base-{self.app}"
+        return f"source-base-{self.connector_id or self.app}"
 
     @property
     def url_base(self) -> str:
@@ -282,7 +306,7 @@ class ExtapiConnector:
                     f"{self.app}.{stream.name}: no primary key, so a re-sync "
                     "cannot deduplicate")
             if sum(bool(p) for p in (stream.paginate, stream.pages, stream.before,
-                                     stream.keyset)) > 1:
+                                     stream.keyset, stream.offset)) > 1:
                 raise ValueError(
                     f"{self.app}.{stream.name}: only one paging scheme per stream")
             if stream.parent and stream.parent.stream not in names:
@@ -454,6 +478,27 @@ def _paginator(stream: ExtapiStream) -> dict[str, Any]:
                 "type": "PageIncrement",
                 "page_size": pages.size,
                 "start_from_page": pages.start,
+                "inject_on_first_request": True,
+            },
+        }
+    if stream.offset:
+        off = stream.offset
+        return {
+            "type": "DefaultPaginator",
+            "page_size_option": {
+                "type": "RequestOption",
+                "field_name": off.size_param,
+                "inject_into": "body_json",
+            },
+            "page_token_option": {
+                "type": "RequestOption",
+                "field_name": off.offset_param,
+                "inject_into": "body_json",
+            },
+            # Stops on a short page; `has_more` agrees with that (measured).
+            "pagination_strategy": {
+                "type": "OffsetIncrement",
+                "page_size": off.size,
                 "inject_on_first_request": True,
             },
         }
@@ -652,6 +697,8 @@ def connection_specification(connector: ExtapiConnector) -> JsonSchema:
             "description_vi": body_field.description_vi,
             "order": order,
         }
+        if body_field.default is not None:
+            properties[body_field.name]["default"] = body_field.default
         order += 1
         if body_field.required:
             required.append(body_field.name)
@@ -773,7 +820,7 @@ def catalogue_entry(connector: ExtapiConnector, runner_repository: str,
         "description": connector.summary,
         "description_vi": connector.summary_vi,
         "icon": connector.connector_key,
-        "icon_url": "",
+        "icon_url": connector.icon_url,
         "documentation_url": connector.docs_url,
         "docker_repository": runner_repository,
         "version": runner_version,
