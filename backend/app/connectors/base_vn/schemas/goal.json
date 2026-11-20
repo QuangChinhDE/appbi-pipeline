@@ -1,0 +1,2772 @@
+{
+ "checkin": {
+  "$schema": "http://json-schema.org/schema#",
+  "additionalProperties": true,
+  "properties": {
+   "acl": {
+    "properties": {
+     "change": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "edit": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "manage": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "remove": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "content": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "current_value": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "cycle_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "day": {
+    "type": [
+     "number",
+     "null"
+    ]
+   },
+   "dept_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "form": {
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "hid": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "metatype": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "metric_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "name": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "obj_export": {
+    "properties": {
+     "current_value": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "initial": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "link": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "metatype": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "metric_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "target": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "type": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "obj_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "result": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "since": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "stats": {
+    "properties": {
+     "comments": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "subtype": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "team_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "token": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "type": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "user_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "workload": {
+    "type": [
+     "number",
+     "string",
+     "null"
+    ]
+   }
+  }
+ },
+ "cycle": {
+  "$schema": "http://json-schema.org/schema#",
+  "additionalProperties": true,
+  "properties": {
+   "acl": {
+    "properties": {
+     "create_objective": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "managed": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "active": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "alert": {
+    "properties": {},
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "cached_targets": {
+    "items": {
+     "properties": {
+      "current_value": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "dept_id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "followers": {
+       "type": [
+        "array",
+        "null"
+       ]
+      },
+      "id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "is_leading": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "link": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "metatype": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "metric_id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "name": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "scope": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "status": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "target": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "team_id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "type": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "user_id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "weight": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "content": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "end_time": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "followers": {
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "form": {
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "freq": {
+    "properties": {
+     "index": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "metatype": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "year": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "hid": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "locked": {
+    "type": [
+     "number",
+     "null"
+    ]
+   },
+   "metatype": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "mq": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "name": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "owners": {
+    "items": {
+     "properties": {
+      "gavatar": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "username": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "path": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "score": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "start_time": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "status": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "token": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "type": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "username": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "webhooks": {
+    "properties": {},
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "year": {
+    "type": [
+     "string",
+     "null"
+    ]
+   }
+  }
+ },
+ "dept": {
+  "$schema": "http://json-schema.org/schema#",
+  "additionalProperties": true,
+  "properties": {
+   "code": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "config": {
+    "properties": {},
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "content": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "creator_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "data": {
+    "properties": {
+     "kpi_privacy": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "okr_privacy": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "deactivate": {
+    "type": [
+     "number",
+     "null"
+    ]
+   },
+   "followers": {
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "hid": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "kpi_goal_privacy": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "kpi_privacy": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "metatype": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "name": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "okr_goal_privacy": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "okr_privacy": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "owners": {
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "parent_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "review_privacy": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "teams": {
+    "items": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "type": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "watcher_creatable": {
+    "type": [
+     "number",
+     "null"
+    ]
+   },
+   "watchers": {
+    "type": [
+     "array",
+     "null"
+    ]
+   }
+  }
+ },
+ "goal": {
+  "$schema": "http://json-schema.org/schema#",
+  "additionalProperties": true,
+  "properties": {
+   "abs_link": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "acl": {
+    "properties": {
+     "checkin": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "create_result": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "edit": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "edit_container": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "lockable": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "remove": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "view": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "asp_target": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "cached_checkins": {
+    "items": {
+     "properties": {
+      "content": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "current_value": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "name": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "result": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "since": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "user_id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "cached_krs": {
+    "items": {
+     "properties": {
+      "confidence": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "creator_id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "current_value": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "end_time": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "goal_id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "initial": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "metric_id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "name": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "result": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "start_time": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "target": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "team_id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "type": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "user_id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "weight": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "workload": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "committed": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "computed_visibility": {
+    "properties": {
+     "managed": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "review_visible": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "visible": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "confidence": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "content": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "creator_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "current_value": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "cycle_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "daily_updates": {
+    "items": {
+     "properties": {
+      "key": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "ts": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "value": {
+       "type": [
+        "number",
+        "null"
+       ]
+      }
+     },
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "data": {
+    "properties": {
+     "cached_target_name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "target_export": {
+      "properties": {
+       "alias_of": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "current_value": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "cycle_id": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "end_time": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "followers": {
+        "items": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "type": [
+         "array",
+         "null"
+        ]
+       },
+       "id": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "locked": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "metatype": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "metric_id": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "name": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "scope": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "start_time": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "status": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "target": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "type": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "user_id": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "weight": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      },
+      "type": [
+       "object",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "dept_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "end_time": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "files": {
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "followers": {
+    "items": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "form": {
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "grade": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "hid": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "initial": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "keywords": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "last_update": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "liked": {
+    "type": [
+     "number",
+     "null"
+    ]
+   },
+   "link": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "locked": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "manager_review": {
+    "properties": {
+     "confidence": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "metatype": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "quality": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "rating": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "since": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "unset": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "user_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "metatype": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "metric_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "name": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "owners": {
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "privacy": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "rating": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "reactions": {
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "score": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "self_review": {
+    "properties": {
+     "confidence": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "metatype": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "quality": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "rating": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "since": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "user_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "signed_token": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "since": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "starred": {
+    "type": [
+     "number",
+     "null"
+    ]
+   },
+   "start_time": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "state": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "stats": {
+    "properties": {
+     "comments": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "objectives": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "status": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "target": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "target_export": {
+    "properties": {
+     "alias_of": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "current_value": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "cycle_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "end_time": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "followers": {
+      "items": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "locked": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "metatype": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "metric_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "scope": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "start_time": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "status": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "target": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "type": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "user_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "weight": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "target_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "target_name": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "team_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "token": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "type": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "user_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "viewed_token": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "visible": {
+    "type": [
+     "number",
+     "null"
+    ]
+   },
+   "watchers": {
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "weight": {
+    "type": [
+     "string",
+     "null"
+    ]
+   }
+  }
+ },
+ "goal_log": {
+  "$schema": "http://json-schema.org/schema#",
+  "additionalProperties": true,
+  "properties": {
+   "changes": {
+    "items": {
+     "properties": {
+      "k": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "n": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "o": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "content": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "data": {
+    "properties": {
+     "url": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "event": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "message": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "since": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "system_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "user_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   }
+  }
+ },
+ "kr": {
+  "$schema": "http://json-schema.org/schema#",
+  "additionalProperties": true,
+  "properties": {
+   "abs_link": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "acl": {
+    "properties": {
+     "checkin": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "edit": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "remove": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "confidence": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "content": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "creator_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "current_value": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "cycle_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "daily_updates": {
+    "items": {
+     "properties": {
+      "key": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "result": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "ts": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "value": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "data": {
+    "properties": {
+     "goal_name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "end_time": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "goal_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "hid": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "initial": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "last_update": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "link": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "metatype": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "metric_id": {
+    "type": [
+     "number",
+     "null"
+    ]
+   },
+   "name": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "result": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "signed_token": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "since": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "start_time": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "stats": {
+    "properties": {
+     "checkins": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "comments": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "status": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "target": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "token": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "type": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "user_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "username": {
+    "type": [
+     "null"
+    ]
+   },
+   "viewed_token": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "weight": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "workload": {
+    "type": [
+     "string",
+     "null"
+    ]
+   }
+  }
+ },
+ "review": {
+  "$schema": "http://json-schema.org/schema#",
+  "additionalProperties": true,
+  "properties": {
+   "confidence": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "content": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "cycle_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "data": {
+    "properties": {},
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "dept_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "form": {
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "last_update": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "metatype": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "name": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "obj_export": {
+    "properties": {
+     "id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "link": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "metatype": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "metric_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "type": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "quality": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "rating": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "reviewee_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "since": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "team_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "user_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   }
+  }
+ },
+ "target": {
+  "$schema": "http://json-schema.org/schema#",
+  "additionalProperties": true,
+  "properties": {
+   "alias_of": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "cached_objs": {
+    "items": {
+     "properties": {
+      "alias_of": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "computed_visibility": {
+       "properties": {
+        "managed": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "review_visible": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "visible": {
+         "type": [
+          "number",
+          "null"
+         ]
+        }
+       },
+       "type": [
+        "object",
+        "null"
+       ]
+      },
+      "confidence": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "current_value": {
+       "type": [
+        "string",
+        "number",
+        "null"
+       ]
+      },
+      "cycle_id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "end_time": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "followers": {
+       "items": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "type": [
+        "array",
+        "null"
+       ]
+      },
+      "grade": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "initial": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "locked": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "metatype": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "metric_id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "name": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "scope": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "start_time": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "status": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "target": {
+       "type": [
+        "string",
+        "number",
+        "null"
+       ]
+      },
+      "type": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "user_id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "watchers": {
+       "type": [
+        "array",
+        "null"
+       ]
+      },
+      "weight": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "committed": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "computed_visibility": {
+    "properties": {
+     "managed": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "visible": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "content": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "creator_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "current_value": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "cycle_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "daily_updates": {
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "data": {
+    "properties": {
+     "comments": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "privacy": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "shared_depts": {
+      "type": [
+       "array",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "dept_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "end_time": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "files": {
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "followers": {
+    "items": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "form": {
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "hid": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "initial": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "is_leading": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "last_update": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "locked": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "metatype": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "metric_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "name": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "owners": {
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "parent_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "scope": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "since": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "start_time": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "stats": {
+    "properties": {
+     "comments": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "status": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "target": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "team_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "token": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "type": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "user_id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "weight": {
+    "type": [
+     "string",
+     "null"
+    ]
+   }
+  }
+ },
+ "team": {
+  "$schema": "http://json-schema.org/schema#",
+  "additionalProperties": true,
+  "properties": {
+   "code": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "color": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "config": {
+    "properties": {
+     "assignee_uneditable_goal": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "assignee_uneditable_kr": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "watcher_creatable": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    },
+    "type": [
+     "object",
+     "null"
+    ]
+   },
+   "content": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "deactivate": {
+    "type": [
+     "number",
+     "null"
+    ]
+   },
+   "followers": {
+    "items": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "hid": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "id": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "kpi_goal_privacy": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "kpi_privacy": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "metatype": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "name": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "okr_goal_privacy": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "okr_privacy": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "owners": {
+    "items": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "type": [
+     "array",
+     "null"
+    ]
+   },
+   "review_privacy": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "type": {
+    "type": [
+     "string",
+     "null"
+    ]
+   },
+   "watchers": {
+    "items": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "type": [
+     "array",
+     "null"
+    ]
+   }
+  }
+ }
+}
