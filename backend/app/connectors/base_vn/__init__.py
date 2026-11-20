@@ -59,6 +59,7 @@ from .dataset import DATASET
 from .crm import CRM
 from .crm_leads import CRM_LEADS
 from .finance import INCOME
+from .goal import GOAL
 from .hr import HIRING, HRM
 from .hiring_v3 import HIRING_V3
 from .lead import LEAD
@@ -87,6 +88,7 @@ CONNECTORS: tuple[BaseConnector, ...] = (
     CRM,
     CRM_LEADS,
     TABLE,
+    GOAL,
 )
 
 #: The Base applications on the extapis gateway, compiled by `_extapi.py`
@@ -245,7 +247,7 @@ PROVIDER = ConnectorProvider(
 
 __all__ = [
     "ACCOUNT", "BOOKING_V3", "BPM", "BY_KEY", "CONNECTORS", "CRM", "CRM_LEADS", "DATASET",
-    "EXTAPI_CONNECTORS", "ExtapiConnector", "HIRING", "HIRING_V3", "HRM", "LEAD", "OFFICE_V3", "PROJECT", "PROSPECT", "SALES", "WORKFLOW_V3",
+    "EXTAPI_CONNECTORS", "ExtapiConnector", "GOAL", "HIRING", "HIRING_V3", "HRM", "LEAD", "OFFICE_V3", "PROJECT", "PROSPECT", "SALES", "WORKFLOW_V3",
     "INCOME", "PAYROLL", "PROVIDER", "SCHEDULE", "TABLE",
     "REQUEST", "SERVICE", "TIMEOFF", "WEWORK", "WORKFLOW",
     "BaseConnector", "ConfigField", "Incremental", "Parent", "Stream",

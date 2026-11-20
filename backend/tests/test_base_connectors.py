@@ -321,3 +321,20 @@ def test_workflow_list_declares_no_page_size() -> None:
     paginator = compile_manifest(WORKFLOW)["definitions"]["streams"]["workflow"]["retriever"]["paginator"]
     assert "page_size_option" not in paginator
     assert "page_size" not in paginator["pagination_strategy"]
+
+
+def test_goal_reads_each_cycle_by_path_without_a_username() -> None:
+    """`cycle/get.full` answers by the cycle's `path` (by `id` it is empty),
+    and the key names the tenant: the reference YAML's hard-coded username is
+    not needed, and an unknown one turns the answer into an HTML page."""
+    from app.connectors.base_vn import GOAL
+    streams = compile_manifest(GOAL)["definitions"]["streams"]
+    for name in ("target", "goal", "kr", "checkin", "review"):
+        retriever = streams[name]["retriever"]
+        assert retriever["requester"]["path"] == "cycle/get.full"
+        assert retriever["requester"]["request_body_data"]["path"] == "{{ stream_partition.parent_id }}"
+        assert retriever["partition_router"]["parent_stream_configs"][0]["parent_key"] == "path"
+    for stream in streams.values():
+        body = stream["retriever"]["requester"]["request_body_data"]
+        assert "username" not in body
+        assert set(body) >= {"access_token_v2"}
