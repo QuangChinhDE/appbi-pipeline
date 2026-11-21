@@ -220,6 +220,42 @@ class Split:
 
 
 @dataclass(frozen=True)
+class Fold:
+    """Gather every `<prefix><id>` key of a record into one array column.
+
+    Dataset records carry one key per custom field, `form_<field id>`, each
+    `{id, code, name, type, value}` -- 166 distinct keys across 43 datasets
+    (measured 2026-11-21), so one column each would be a sparse wide table
+    that changes shape with every new field. Folded, each record stays one
+    row with `into` = `[{field, value}, ...]`: `field` is the first of
+    `name_keys` that is set (else the id from the key), `value` the field's
+    `value_key`. A key whose value is not an object keeps it as `value`. The
+    `<prefix>*` keys are then removed; `into` replaces any key of that name.
+    """
+
+    prefix: str
+    into: str
+    name_keys: tuple[str, ...] = ("code", "id")
+    value_key: str = "value"
+
+    def template(self) -> str:
+        """Jinja that renders the folded list; the CDK reads it back as a list."""
+        name = " or ".join(f"v.get('{k}')" for k in self.name_keys)
+        cut = len(self.prefix)
+        return (
+            "{% set ns = namespace(out=[]) %}"
+            "{% for k, v in record.items() if k.startswith('" + self.prefix + "') %}"
+            "{% if v is mapping %}"
+            "{% set ns.out = ns.out + [{'field': " + name + " or k[" + str(cut) + ":], "
+            "'value': v.get('" + self.value_key + "')}] %}"
+            "{% else %}"
+            "{% set ns.out = ns.out + [{'field': k[" + str(cut) + ":], 'value': v}] %}"
+            "{% endif %}"
+            "{% endfor %}{{ ns.out }}"
+        )
+
+
+@dataclass(frozen=True)
 class ExtapiStream:
     name: str
     path: str
@@ -247,6 +283,8 @@ class ExtapiStream:
     #: `dataset/records` reads its paging only from a form body: the same
     #: `page` in JSON returned nothing (measured 2026-11-21 on base.com.vn).
     form: bool = False
+    #: Gather per-field keys into one array column; see `Fold`.
+    fold: Fold | None = None
 
 
 @dataclass(frozen=True)
@@ -324,6 +362,10 @@ class ExtapiConnector:
                                      stream.keyset, stream.offset)) > 1:
                 raise ValueError(
                     f"{self.app}.{stream.name}: only one paging scheme per stream")
+            if stream.fold and stream.fold.into not in stream.properties:
+                raise ValueError(
+                    f"{self.app}.{stream.name}: fold into {stream.fold.into!r}, "
+                    "which is not a declared column")
             if stream.form and (stream.incremental or stream.paginate or stream.before
                                 or stream.keyset or stream.offset):
                 raise ValueError(
@@ -679,13 +721,26 @@ def _stream_manifest(connector: ExtapiConnector, stream: ExtapiStream) -> dict[s
         "retriever": retriever,
         "schema_loader": {"type": "InlineSchemaLoader", "schema": _schema(stream)},
     }
+    transformations: list[dict[str, Any]] = []
     if stream.parent and stream.parent.stamp:
         field_name = stream.parent.partition_field
-        compiled["transformations"] = [{
+        transformations.append({
             "type": "AddFields",
             "fields": [{"path": [field_name],
                         "value": "{{ stream_partition." + field_name + " }}"}],
-        }]
+        })
+    if stream.fold:
+        # Added first, then the source keys removed: the order matters.
+        transformations.append({
+            "type": "AddFields",
+            "fields": [{"path": [stream.fold.into], "value": stream.fold.template()}],
+        })
+        transformations.append({
+            "type": "RemoveFields",
+            "field_pointers": [[stream.fold.prefix + "*"]],
+        })
+    if transformations:
+        compiled["transformations"] = transformations
     if stream.incremental:
         compiled["incremental_sync"] = _incremental(stream.incremental)
     return compiled

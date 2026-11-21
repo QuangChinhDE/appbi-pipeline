@@ -28,12 +28,15 @@ until the API can filter. Incremental would then use the cursor picked by
 the workspace from `since` / `last_update`.
 
 Custom field values arrive under per-field keys `form_<field id>`, each an
-object `{id, code, name, type, value}`. The schema stays open for them.
+object `{id, code, name, type, value}` -- 166 distinct keys over 43 datasets
+(2026-11-21). They are folded into one `form` column, `[{field, value}, ...]`
+with `field` the field's code (its id when it has none), so each record stays
+one row and the table keeps one shape however the datasets' fields change.
 """
 
 from __future__ import annotations
 
-from ._extapi import ExtapiConnector, ExtapiStream, PageNumber, Parent, nullable, obj
+from ._extapi import ExtapiConnector, ExtapiStream, Fold, PageNumber, Parent, nullable, obj
 
 _SINCE = nullable("integer", en="When it was created, Unix seconds.",
                   description_vi="Thời điểm tạo, Unix timestamp (giây).")
@@ -43,8 +46,8 @@ _USERS = {"type": "integer"}
 
 #: A field definition, as listed on a dataset.
 _FIELD = {
-    "id": nullable("string", en="Field id; record values sit under form_<id>.",
-                   description_vi="Id trường; giá trị trên record nằm ở khóa form_<id>."),
+    "id": nullable("string", en="Field id; a record's `form` names it by its code, else by this id.",
+                   description_vi="Id trường; cột `form` của record ghi theo mã trường, nếu không có mã thì theo id này."),
     "code": nullable("string", en="Field code.", description_vi="Mã trường."),
     "name": nullable("string", en="Field label.", description_vi="Tên hiển thị của trường."),
     "type": nullable("string", en="Field type (text, int, select, file…).",
@@ -127,6 +130,7 @@ DATASET = ExtapiConnector(
             body={"dataset_id": "{{ stream_partition.dataset_id }}"},
             parent=Parent(stream="dataset", partition_field="dataset_id"),
             form=True,
+            fold=Fold(prefix="form_", into="form"),
             pages=PageNumber(size=50, size_param="page_size", start=1, on_first_request=False),
             properties={
                 "id": nullable("string", en="Record id.", description_vi="Id record."),
@@ -142,9 +146,23 @@ DATASET = ExtapiConnector(
                                           description_vi="User id của người cộng tác."),
                 "link": nullable("string", en="Path of the record in Base.",
                                  description_vi="Đường dẫn record trên Base."),
-                "form": nullable("array", items={"type": "string"},
-                                 en="Ids of the fields the record carries; each value is under form_<id>.",
-                                 description_vi="Id các trường của record; giá trị nằm ở khóa form_<id>."),
+                # Every `form_<field id>` key folded into one column, so a
+                # record stays one row whatever fields its dataset has.
+                # Replaces the API's own `form` (a list of the same field
+                # ids, each now carried as `field`).
+                "form": nullable(
+                    "array",
+                    en="Custom field values of the record: one {field, value} per field.",
+                    description_vi="Giá trị các trường tùy chỉnh của record: mỗi trường một {field, value}.",
+                    items=obj({
+                        "field": nullable("string", en="Field code; the field id when it has no code.",
+                                          description_vi="Mã trường; id trường nếu trường không có mã."),
+                        "value": nullable("string", "number", "integer", "boolean", "array", "object",
+                                          en="The value, in the field's own type (text, number, date as "
+                                             "Unix seconds, linked records as a list…).",
+                                          description_vi="Giá trị, theo kiểu của trường (chữ, số, ngày dạng "
+                                                         "Unix timestamp giây, record liên kết dạng danh sách…)."),
+                    })),
                 "since": _SINCE,
                 "last_update": _LAST_UPDATE,
                 "system_id": nullable("integer", en="Base workspace id.", description_vi="Id workspace Base."),
