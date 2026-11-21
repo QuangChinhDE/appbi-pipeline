@@ -299,3 +299,44 @@ def test_a_form_body_refuses_what_would_inject_into_json(option) -> None:
                 for s in dataset.streams)
     with pytest.raises(ValueError, match="form body"):
         replace(dataset, streams=bad).validate()
+
+
+#: Fields the API returned with no column for them, measured on 2026-11-21
+#: against base.com.vn. Each now has a column; none may quietly go again.
+MEASURED_COLUMNS = {
+    ("source-base-workflow-v3", "job"): {
+        "owner_id", "username", "creator_username", "tags", "stage_start", "stage_deadline",
+        "stage_export", "workflow_export", "on_failed", "moves", "form"},
+    ("source-base-workflow-v3", "stage"): {
+        "backward", "deadline_adjustable", "default_followers", "skip_holidays", "todos", "form"},
+    ("source-base-bpm", "job"): {"updated_at"},
+    ("source-base-sales", "deal"): {
+        "access_keys", "account_export", "cached_contacts", "color", "computed_stats", "config",
+        "contact_export", "content", "counter_code", "counter_keywords", "counter_value", "data",
+        "expected_deadline", "failed_info", "failed_reason_id", "files", "forwarded_from",
+        "fs_export", "fs_pipeline_id", "image", "metadata", "overview", "product_ids",
+        "real_order", "stage_deadline", "starred", "todos"},
+    ("source-base-sales", "account"): {
+        "access_keys", "collaborators", "computed_stats", "config", "content", "data", "files",
+        "starred"},
+    ("source-base-sales", "contact"): {
+        "access_keys", "account_export", "collaborators", "computed_stats", "config", "data",
+        "description", "files", "starred"},
+}
+
+
+@pytest.mark.parametrize("key,stream", sorted(MEASURED_COLUMNS), ids=lambda v: str(v))
+def test_every_measured_field_has_a_column(key, stream) -> None:
+    declared = set(BY_KEY[key].stream(stream).properties)
+    assert MEASURED_COLUMNS[(key, stream)] <= declared, MEASURED_COLUMNS[(key, stream)] - declared
+
+
+def test_workflow_v3_asks_for_the_key_password() -> None:
+    from app.connectors.base_vn._extapi import connection_specification
+
+    assert "api_password" in connection_specification(BY_KEY["source-base-workflow-v3"])["properties"]
+
+
+def test_bpm_offers_the_column_its_filter_reads() -> None:
+    """`updated_at_from` filters on `updated_at`; it is the natural cursor."""
+    assert "updated_at" in BY_KEY["source-base-bpm"].stream("job").incremental.candidates

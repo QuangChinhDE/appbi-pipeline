@@ -70,6 +70,24 @@ _LABELS = nullable("array", items={"type": "string"}, en="Labels attached to the
                    description_vi="Các nhãn gắn với bản ghi.")
 _STATUS = nullable("integer", en="Record status code.", description_vi="Mã trạng thái của bản ghi.")
 
+# Returned on deals, accounts and contacts but missing from the schema until
+# measured on 2026-11-21 (base.com.vn: 527 deals, 429 accounts, 869 contacts).
+_ACCESS_KEYS = nullable("array", items={"type": "string"},
+                        en="Access entries, `<user or group id>:<level>`.",
+                        description_vi="Quyền truy cập, dạng `<user hoặc group id>:<mức>`.")
+_COMPUTED_STATS = nullable("object", en="Counts and last dates of calls, mails, notes and meetings.",
+                           description_vi="Số lượng và thời điểm gần nhất của cuộc gọi, mail, ghi chú, cuộc họp.")
+_CONFIG = nullable("object", en="Per-record settings kept by Base.",
+                   description_vi="Cấu hình riêng của bản ghi do Base lưu.")
+_DATA = nullable("object", en="Extra data Base keeps on the record (e.g. counter template).",
+                 description_vi="Dữ liệu bổ sung Base lưu trên bản ghi (ví dụ mẫu đánh số).")
+_FILES = nullable("array", en="Attached files.", description_vi="Tệp đính kèm.")
+_STARRED = nullable("integer", en="1 if starred.", description_vi="1 nếu được gắn sao.")
+_COLLABORATORS = nullable("array", items=_USER_IDS, en="User ids of collaborators.",
+                          description_vi="User id của người cộng tác.")
+_ACCOUNT_EXPORT = nullable("object", en="The linked account: id, name, link, type.",
+                           description_vi="Account liên kết: id, tên, đường dẫn, loại.")
+
 #: A custom field value as it rides on a deal, account or contact.
 #: An array -- except that a record with no custom field answers `{}`, an
 #: empty object (499 of 501 accounts measured), so both types are declared.
@@ -268,6 +286,49 @@ SALES = ExtapiConnector(
                 request_end_param="last_update_etime",
             ),
             properties={
+                "access_keys": _ACCESS_KEYS,
+                "computed_stats": _COMPUTED_STATS,
+                "config": _CONFIG,
+                "data": _DATA,
+                "files": _FILES,
+                "starred": _STARRED,
+                "account_export": _ACCOUNT_EXPORT,
+                "contact_export": nullable("object", en="The main contact: id, name, email, phone, title.",
+                                           description_vi="Người liên hệ chính: id, tên, email, điện thoại, chức danh."),
+                "cached_contacts": nullable("array", en="Contacts linked to the deal, as cached by Base.",
+                                            description_vi="Các liên hệ gắn với deal, do Base lưu sẵn."),
+                "fs_export": nullable("object", en="The linked financial record, if any.",
+                                      description_vi="Bản ghi tài chính liên kết, nếu có."),
+                "fs_pipeline_id": nullable("string", en="Pipeline of the linked financial record.",
+                                           description_vi="Pipeline của bản ghi tài chính liên kết."),
+                "color": nullable("string", en="Display colour.", description_vi="Màu hiển thị."),
+                "content": nullable("string", en="Description of the deal.", description_vi="Mô tả deal."),
+                "overview": nullable("string", en="Summary text of the deal.", description_vi="Tóm tắt deal."),
+                "image": nullable("string", en="Image of the deal.", description_vi="Ảnh của deal."),
+                "counter_code": nullable("string", en="Deal number, e.g. DEAL-2026-0858.",
+                                         description_vi="Mã số deal, ví dụ DEAL-2026-0858."),
+                "counter_keywords": nullable("string", en="Deal number in lower case, for search.",
+                                             description_vi="Mã số deal viết thường, dùng để tìm kiếm."),
+                "counter_value": nullable("integer", en="Sequence part of the deal number.",
+                                          description_vi="Phần số thứ tự trong mã số deal."),
+                "expected_deadline": nullable("integer", en="Expected deadline, Unix seconds; 0 when unset.",
+                                              description_vi="Hạn dự kiến, Unix timestamp (giây); 0 nếu chưa đặt."),
+                "stage_deadline": nullable("integer", en="Deadline of the current stage, Unix seconds; 0 when unset.",
+                                           description_vi="Hạn chót của giai đoạn hiện tại, Unix timestamp (giây); 0 nếu chưa đặt."),
+                "failed_reason_id": nullable("string", en="Id of the reason the deal was lost.",
+                                             description_vi="Id lý do deal thất bại."),
+                "failed_info": nullable("object", en="Details given when the deal was lost.",
+                                        description_vi="Thông tin ghi lại khi deal thất bại."),
+                "forwarded_from": nullable("string", en="Id of the record this deal was forwarded from.",
+                                           description_vi="Id bản ghi mà deal được chuyển từ đó."),
+                "metadata": nullable("object", en="Extra metadata kept by Base.",
+                                     description_vi="Metadata bổ sung do Base lưu."),
+                "product_ids": nullable("array", en="Ids of the products on the deal.",
+                                        description_vi="Id các sản phẩm trong deal."),
+                "real_order": nullable("integer", en="Position of the deal in its stage.",
+                                       description_vi="Thứ tự của deal trong giai đoạn."),
+                "todos": nullable("array", en="Checklist items of the deal.",
+                                  description_vi="Danh sách việc cần làm của deal."),
                 "id": nullable("string", en="Deal id.", description_vi="Id deal."),
                 "name": nullable("string", en="Deal name.", description_vi="Tên deal."),
                 "pipeline_id": nullable("string", en="Pipeline the deal is in.",
@@ -340,6 +401,14 @@ SALES = ExtapiConnector(
             pages=LIST_PAGE,
             incremental=_UPDATED_WINDOW,
             properties={
+                "access_keys": _ACCESS_KEYS,
+                "computed_stats": _COMPUTED_STATS,
+                "config": _CONFIG,
+                "data": _DATA,
+                "files": _FILES,
+                "starred": _STARRED,
+                "collaborators": _COLLABORATORS,
+                "content": nullable("string", en="Description of the account.", description_vi="Mô tả account."),
                 "id": nullable("string", en="Account id.", description_vi="Id account."),
                 "name": nullable("string", en="Account (company) name.", description_vi="Tên account (doanh nghiệp)."),
                 "service_id": nullable("string", en="Account service the account belongs to.",
@@ -398,6 +467,16 @@ SALES = ExtapiConnector(
             pages=LIST_PAGE,
             incremental=_UPDATED_WINDOW,
             properties={
+                "access_keys": _ACCESS_KEYS,
+                "computed_stats": _COMPUTED_STATS,
+                "config": _CONFIG,
+                "data": _DATA,
+                "files": _FILES,
+                "starred": _STARRED,
+                "collaborators": _COLLABORATORS,
+                "account_export": _ACCOUNT_EXPORT,
+                "description": nullable("string", en="Description of the contact.",
+                                        description_vi="Mô tả người liên hệ."),
                 "id": nullable("string", en="Contact id.", description_vi="Id contact."),
                 "name": nullable("string", en="Full name.", description_vi="Họ tên đầy đủ."),
                 "first_name": nullable("string", en="First name.", description_vi="Tên."),

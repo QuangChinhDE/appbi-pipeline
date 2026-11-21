@@ -16,8 +16,9 @@ choices lose data:
 
 * `sort_by` is `updated`, not `newest`: page one in creation order and later
   pages in update order skipped jobs (29 of 30 read at per_page 3)
-* the incremental cursor is a real column (`created_at`, `finished_at` or
-  `id`, the workspace picks), sent as `updated_at_from`; the YAML's cursor was
+* the incremental cursor is a real column (`updated_at`, `created_at`,
+  `finished_at` or `id`, the workspace picks), sent as `updated_at_from`,
+  which filters on `updated_at`; the YAML's cursor was
   "now minus 60 seconds" stamped on every record, which records when the sync
   ran rather than what it read
 
@@ -32,8 +33,10 @@ from ._extapi import BodyField, ExtapiConnector, ExtapiStream, Incremental, null
 #: The largest page `job/list` accepts.
 JOB_PAGE_SIZE = 100
 
-#: The real columns of a job a cursor may be.
-JOB_CURSORS = ("created_at", "finished_at", "id")
+#: The real columns of a job a cursor may be. `updated_at` is the one
+#: `updated_at_from` filters on (measured 2026-11-21 on base.com.vn: a mark at
+#: the median returned exactly the 28 of 56 jobs at or after it).
+JOB_CURSORS = ("updated_at", "created_at", "finished_at", "id")
 
 #: What `job/list` and `job/get` both return for a job.
 JOB_PROPERTIES = {
@@ -52,6 +55,8 @@ JOB_PROPERTIES = {
                            description_vi="User id người tạo job."),
     "created_at": nullable("integer", en="When the job was created, Unix seconds.",
                            description_vi="Thời điểm tạo job, Unix timestamp (giây)."),
+    "updated_at": nullable("integer", en="When the job was last changed, Unix seconds.",
+                           description_vi="Thời điểm job được cập nhật gần nhất, Unix timestamp (giây)."),
     "finished_at": nullable("integer", en="When the job finished, Unix seconds; 0 while running.",
                             description_vi="Thời điểm job kết thúc, Unix timestamp (giây); 0 khi chưa xong."),
     "url": nullable("string", en="Link to the job in BPM.", description_vi="Đường dẫn tới job trên BPM."),
