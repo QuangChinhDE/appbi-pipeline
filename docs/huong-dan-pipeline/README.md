@@ -5,12 +5,12 @@ Tài liệu dành cho người cài đặt, người vận hành và người s�
 Phiên bản đối chiếu: source `3937ef9` trên nhánh `master`. Ngày biên soạn: **08 tháng 10 năm 2026**, múi giờ UTC+7. Lệnh Windows trong tài liệu dùng **PowerShell**, chạy tại thư mục gốc repository, trừ khi có chỉ dẫn khác.
 ## 1 Bắt đầu nhanh
 
-### Máy hiện tại
+### Máy đã cài sẵn
 
-Source nằm tại `D:\Appv2\appbi-pipeline`. Cấu hình cục bộ đã có trong `.env`; không chép đè bằng `.env.example`.
+Mở terminal tại thư mục chứa source. Nếu `.env` đã có cấu hình cục bộ thì không chép đè bằng `.env.example`.
 
 ```powershell
-Set-Location D:\Appv2\appbi-pipeline
+Set-Location <thư-mục-source>
 git status --short --branch
 git fetch origin
 git log --oneline HEAD..origin/master
@@ -152,7 +152,7 @@ TRANSFORM_RUNTIME_AVAILABLE=false
 ### 4.1 Kiểm tra trước khi cập nhật
 
 ```powershell
-Set-Location D:\Appv2\appbi-pipeline
+Set-Location <thư-mục-source>
 git remote -v
 git branch --show-current
 git status --short --branch
