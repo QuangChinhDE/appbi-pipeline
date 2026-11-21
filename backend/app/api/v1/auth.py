@@ -329,7 +329,7 @@ async def _current_user_payload(session, user: User, workspace_id) -> CurrentUse
         workspace = entry.workspace
         summary = WorkspaceSummary(
             id=workspace.id, name=workspace.name, slug=workspace.slug,
-            role=entry.role.value if entry.role else None, timezone=workspace.timezone,
+            timezone=workspace.timezone,
             status=workspace.status.value, via_organization=entry.via_organization,
         )
         summaries.append(summary)
@@ -361,12 +361,12 @@ async def _current_user_payload(session, user: User, workspace_id) -> CurrentUse
     return CurrentUser(
         id=user.id, email=user.email, full_name=user.full_name, locale=user.locale,
         is_platform_admin=user.is_platform_admin, workspace=active, workspaces=summaries,
-        role=active.role if active else None, permissions=serialise(resolved),
+        permissions=serialise(resolved),
         levels={m.value: level_of(m, resolved.get(m, set())) for m in Module},
         organization=(
             OrganizationSummary(
                 id=organization.id, name=organization.name, slug=organization.slug,
-                role=None, status=organization.status.value,
+                status=organization.status.value,
             ) if organization is not None else None
         ),
         organization_permissions=org_permissions(held_org),
@@ -437,7 +437,7 @@ async def get_workspace(session: SessionDep, ctx: CtxDep) -> WorkspaceSummary:
     ctx.require(Module.SETTINGS, Action.VIEW)
     workspace = await session.get(Workspace, ctx.workspace_id)
     return WorkspaceSummary(
-        id=workspace.id, name=workspace.name, slug=workspace.slug, role=ctx.role.value if ctx.role else None,
+        id=workspace.id, name=workspace.name, slug=workspace.slug,
         timezone=workspace.timezone, status=workspace.status.value,
     )
 

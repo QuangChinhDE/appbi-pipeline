@@ -47,21 +47,21 @@ def _org_id(ctx) -> uuid.UUID:
     return ctx.organization_id
 
 
-def _org_actions(actions, legacy_role: str | None = None) -> list[str]:
+def _org_actions(actions, template: str | None = None) -> list[str]:
     """What an organisation grant should store: the explicit list if sent,
-    else the actions an old organisation role name meant (a template)."""
+    else what the named template fills in."""
     if actions is not None:
         try:
             return parse_org_actions(actions)
         except ValidationErrorLike as exc:
             raise ValidationError(exc.message, code=exc.code) from None
-    if legacy_role:
+    if template:
         try:
-            return materialise_org(legacy_role.upper())
+            return materialise_org(template.upper())
         except ValueError as exc:
             raise ValidationError(
-                f"'{legacy_role}' is not an organization template.",
-                code="ORG_ROLE_INVALID", details={"role": legacy_role},
+                f"'{template}' is not an organization template.",
+                code="TEMPLATE_UNKNOWN", details={"template": template},
             ) from exc
     return ["view"]
 
@@ -124,7 +124,7 @@ async def get_organization(session: SessionDep, ctx: CtxDep) -> OrganizationSumm
     )
     return OrganizationSummary(
         id=organization.id, name=organization.name, slug=organization.slug,
-        role=None, actions=sorted(a.value for a in ctx.org_actions),
+        actions=sorted(a.value for a in ctx.org_actions),
         status=organization.status.value, workspace_count=count or 0,
     )
 
@@ -145,7 +145,7 @@ async def update_organization(
     await session.commit()
     return OrganizationSummary(
         id=organization.id, name=organization.name, slug=organization.slug,
-        role=None, actions=sorted(a.value for a in ctx.org_actions),
+        actions=sorted(a.value for a in ctx.org_actions),
         status=organization.status.value,
     )
 
@@ -412,9 +412,7 @@ def _seat(membership: Membership) -> WorkspaceSeat:
     return WorkspaceSeat(
         workspace_id=membership.workspace_id,
         membership_id=membership.id,
-        role=membership.role.value if membership.role else None,
         permissions=serialise(workspace_actions(membership.permissions)),
-        customised=False,
     )
 
 
@@ -546,9 +544,9 @@ async def add_person(
     for seat in payload.seats:
         if seat.workspace_id not in workspaces:
             raise ValidationError("No such workspace.", code="WORKSPACE_NOT_FOUND")
-        wanted[seat.workspace_id] = member_service.seat_map(seat.role, seat.permissions)
+        wanted[seat.workspace_id] = member_service.seat_map(seat.template, seat.permissions)
 
-    org_actions = _org_actions(payload.org_actions, payload.org_role)
+    org_actions = _org_actions(payload.org_actions, payload.org_template)
     user = await member_service.ensure_user(
         session, email=payload.email, full_name=payload.full_name,
         password=payload.password,
@@ -563,7 +561,7 @@ async def add_person(
     if existing_org is None:
         _assert_may_grant_org(ctx, user.id, [], org_actions)
         session.add(OrganizationMembership(
-            organization_id=_org_id(ctx), user_id=user.id, role=None, actions=org_actions,
+            organization_id=_org_id(ctx), user_id=user.id, actions=org_actions,
         ))
     for workspace_id, permissions in wanted.items():
         await member_service.grant_seat(session, ctx, workspace_id, user, permissions)
@@ -801,7 +799,6 @@ async def list_workspaces(session: SessionDep, ctx: CtxDep) -> list[WorkspaceSum
     return [
         WorkspaceSummary(
             id=w.id, name=w.name, slug=w.slug,
-            role=None,
             timezone=w.timezone, status=w.status.value,
             member_count=counts.get(w.id, 0),
             via_organization=reaches_all and w.id not in mine,
@@ -833,7 +830,7 @@ async def create_workspace(
     # The creator gets an explicit membership as well as their organisation
     # grant. Without it, handing the organisation to somebody else later would
     # silently take this workspace away from the person who built it.
-    session.add(Membership(workspace_id=workspace.id, user_id=ctx.user_id, role=None,
+    session.add(Membership(workspace_id=workspace.id, user_id=ctx.user_id,
                            permissions=serialise(full_workspace())))
     await audit.record(session, ctx, "workspace.created", resource_type="WORKSPACE",
                        resource_id=workspace.id, resource_name=workspace.name,
@@ -841,7 +838,7 @@ async def create_workspace(
     await session.commit()
     return WorkspaceSummary(
         id=workspace.id, name=workspace.name, slug=workspace.slug,
-        role=None, timezone=workspace.timezone, status=workspace.status.value,
+        timezone=workspace.timezone, status=workspace.status.value,
     )
 
 
@@ -1039,7 +1036,6 @@ async def delete_workspace(
 def _org_member_view(membership: OrganizationMembership, user: User) -> OrgMemberView:
     return OrgMemberView(
         id=membership.id, user_id=user.id, email=user.email, full_name=user.full_name,
-        role=membership.role.value if membership.role else None,
         actions=list(membership.actions or []), created_at=membership.created_at,
     )
 
@@ -1066,7 +1062,7 @@ async def invite_org_member(
     payload: OrgMemberInvite, session: SessionDep, ctx: CtxDep
 ) -> OrgMemberView:
     ctx.require_org(Action.ADMIN)
-    actions = _org_actions(payload.actions, payload.role)
+    actions = _org_actions(payload.actions, payload.template)
     problems = password_problems(payload.password)
     if problems:
         raise ValidationError(" ".join(problems), code="PASSWORD_REQUIREMENTS_UNMET")
@@ -1097,7 +1093,7 @@ async def invite_org_member(
 
     _assert_may_grant_org(ctx, user.id, [], actions)
     membership = OrganizationMembership(
-        organization_id=organization_id, user_id=user.id, role=None, actions=actions,
+        organization_id=organization_id, user_id=user.id, actions=actions,
     )
     session.add(membership)
     await session.flush()
@@ -1124,7 +1120,7 @@ async def update_org_member_role(
         raise ValidationError(
             "No such organization member.", code="ORG_MEMBER_NOT_FOUND",
         )
-    after = _org_actions(payload.actions, payload.role)
+    after = _org_actions(payload.actions, payload.template)
     before = list(membership.actions or [])
     _assert_may_grant_org(ctx, membership.user_id, before, after)
     await _assert_org_keeps_admin(session, organization_id, membership.id, after)

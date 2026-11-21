@@ -80,7 +80,6 @@ export function usePermissions() {
     can,
     canOrg,
     organization: data?.organization ?? null,
-    orgRole: data?.organization?.role ?? null,
     isPlatformAdmin: Boolean(data?.is_platform_admin),
   };
 }

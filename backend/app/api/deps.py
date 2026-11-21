@@ -142,7 +142,6 @@ async def request_context(
     return RequestContext(
         user_id=user.id,
         workspace_id=workspace.id,
-        role=chosen.role,
         organization_id=workspace.organization_id,
         org_action_list=org_actions,
         trace_id=getattr(request.state, "trace_id", ""),

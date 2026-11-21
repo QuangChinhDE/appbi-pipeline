@@ -37,13 +37,15 @@ from app.core.errors import ForbiddenError
 
 
 class Role(str, Enum):
+    """Names of workspace templates that fill the permission checkboxes.
+    Never stored and never enforced."""
+
     OWNER = "OWNER"
     DATA_ADMIN = "DATA_ADMIN"
     CONNECTOR_DEV = "CONNECTOR_DEV"
     OPERATOR = "OPERATOR"
     ANALYST = "ANALYST"
     AUDITOR = "AUDITOR"
-    PLATFORM_ADMIN = "PLATFORM_ADMIN"
 
 
 class Module(str, Enum):
@@ -212,7 +214,6 @@ def _grant(spec: dict[Module, str | set[Action]]) -> dict[Module, set[Action]]:
 #: improved here reaches everybody still following it.
 PRESETS: dict[Role, dict[Module, set[Action]]] = {
     Role.OWNER: _grant({m: "full" for m in Module}),
-    Role.PLATFORM_ADMIN: _grant({m: "full" for m in Module}),
     Role.DATA_ADMIN: _grant({
         Module.SOURCES: "full",
         Module.DESTINATIONS: "full",
@@ -276,49 +277,6 @@ PRESETS: dict[Role, dict[Module, set[Action]]] = {
     # was configured to do and who changed it, not the data it carried.
     Role.AUDITOR: _grant({m: "view" for m in Module}),
 }
-
-#: The old name, kept while anything still reads it.
-MATRIX = PRESETS
-
-
-# ── The one place a permission question is answered ──────────────────────────
-
-def effective(
-    role: Role,
-    overrides: dict | None = None,
-    *,
-    is_platform_admin: bool = False,
-) -> dict[Module, set[Action]]:
-    """What this membership may do, as every reader must see it.
-
-    THE SINGLE SOURCE OF TRUTH. The route gate, the payload the browser is sent,
-    and the matrix an administrator edits all resolve through this function, so
-    they cannot answer the same question differently -- the failure where a menu
-    item is shown, the page opens, and the endpoint behind it returns 403.
-
-    Resolution, in order:
-
-    1. a platform administrator holds everything, membership or not;
-    2. a module stored on the membership wins, including when it stores nothing
-       -- an explicit empty list is a revocation and must survive;
-    3. anything the membership does not mention falls back to the preset named
-       by `role`, so a module added to the product after somebody's permissions
-       were last edited arrives with a sensible default rather than silence.
-    """
-    if is_platform_admin:
-        return _grant({m: "full" for m in Module})
-
-    resolved = {m: set(a) for m, a in PRESETS.get(role, {}).items()}
-    for module in Module:
-        resolved.setdefault(module, set())
-
-    for key, raw in (overrides or {}).items():
-        module = _as_module(key)
-        if module is None:
-            continue
-        resolved[module] = _as_actions(module, raw)
-    return resolved
-
 
 def _as_module(key) -> Module | None:
     try:
@@ -414,7 +372,7 @@ def allowed(perms: dict[Module, set[Action]], module: Module, action: Action) ->
 
 
 def require(
-    perms: dict[Module, set[Action]], module: Module, action: Action, role=None,
+    perms: dict[Module, set[Action]], module: Module, action: Action,
 ) -> None:
     if not allowed(perms, module, action):
         raise ForbiddenError(
@@ -464,10 +422,8 @@ def catalogue() -> dict:
 
 
 class OrgRole(str, Enum):
-    """LEGACY. The organisation roles that existed before authority became a
-    set of actions stored per person. Kept only so the migration can read old
-    rows and the downgrade can write them; nothing at runtime decides with it.
-    """
+    """Names of organisation templates: a quick way to fill the action
+    checkboxes. Never stored, never enforced."""
 
     ORG_OWNER = "ORG_OWNER"
     ORG_ADMIN = "ORG_ADMIN"
@@ -489,18 +445,13 @@ ORG_ACTIONS: tuple[Action, ...] = (
     Action.ACCESS_ALL_WORKSPACES,
 )
 
-#: LEGACY mapping, read by the migration and `materialise_org` only.
+#: What each organisation template fills in.
 ORG_MATRIX: dict[OrgRole, set[Action]] = {
     OrgRole.ORG_OWNER: set(ORG_ACTIONS),
     OrgRole.ORG_ADMIN: {Action.VIEW, Action.CREATE, Action.EDIT, Action.ADMIN,
                         Action.ACCESS_ALL_WORKSPACES},
     OrgRole.ORG_MEMBER: {Action.VIEW},
 }
-
-ORG_ROLES_WITH_WORKSPACE_ACCESS: frozenset[OrgRole] = frozenset(
-    {OrgRole.ORG_OWNER, OrgRole.ORG_ADMIN}
-)
-
 
 def org_actions_from(stored, *, is_platform_admin: bool = False) -> set[Action]:
     """THE organisation resolution: the stored set, read narrowly.
@@ -562,30 +513,19 @@ def org_permissions(actions: set[Action] | None) -> list[str]:
 
 
 def materialise_org(role) -> list[str]:
-    """LEGACY -> stored: the action set an old organisation role meant."""
+    """The organisation actions a template fills in."""
     if role is None:
         return []
     return sorted(a.value for a in ORG_MATRIX[OrgRole(str(getattr(role, "value", role)))])
 
 
-def legacy_org_role(actions) -> OrgRole:
-    """Stored -> LEGACY, for the downgrade only."""
-    held = org_actions_from(actions)
-    # Never widen: both old administrator roles reached every workspace.
-    if Action.ACCESS_ALL_WORKSPACES not in held:
-        return OrgRole.ORG_MEMBER
-    if {Action.DELETE, Action.ADMIN} <= held:
-        return OrgRole.ORG_OWNER
-    return OrgRole.ORG_ADMIN
-
-
 #: Templates a picker may offer. A template fills checkboxes once; it is not
-#: stored and not enforced. PLATFORM_ADMIN is an account flag, never a template.
+#: stored and not enforced.
 ASSIGNABLE_ROLES: tuple[Role, ...] = (
     Role.OWNER, Role.DATA_ADMIN, Role.CONNECTOR_DEV,
     Role.OPERATOR, Role.ANALYST, Role.AUDITOR,
 )
-TEMPLATES = ASSIGNABLE_ROLES
+TEMPLATES = ASSIGNABLE_ROLES  # workspace template names
 
 #: Modules whose rows can be restricted and shared one by one.
 RESOURCE_MODULES: frozenset[Module] = frozenset(
@@ -627,18 +567,10 @@ def is_workspace_admin(perms: dict[Module, set[Action]]) -> bool:
     return Action.EDIT in perms.get(Module.MEMBERS, set())
 
 
-def materialise(role, overrides: dict | None) -> dict[str, list[str]]:
-    """LEGACY -> stored: the complete map an old (role, overrides) pair meant.
-
-    Exactly `effective(role, overrides)` for every action that existed before,
-    plus `manage_access` on resource modules only for people holding
-    `members: edit` -- who could already rewrite anybody's permissions, so it
-    hands out nothing they did not have.
-    """
-    if role is None:
-        perms = {m: set() for m in Module}
-    else:
-        perms = effective(Role(str(getattr(role, "value", role))), overrides)
+def template(role) -> dict[str, list[str]]:
+    """A workspace template as checkboxes: the preset, plus `manage_access` on
+    resource modules for templates that administer members."""
+    perms = {m: set(a) for m, a in PRESETS[Role(str(getattr(role, "value", role)))].items()}
     admin = is_workspace_admin(perms)
     for module in Module:
         held = perms.setdefault(module, set())
@@ -647,22 +579,6 @@ def materialise(role, overrides: dict | None) -> dict[str, list[str]]:
         else:
             held.discard(Action.MANAGE_ACCESS)
     return serialise(perms)
-
-
-def template(role: Role) -> dict[str, list[str]]:
-    """A template, as checkboxes: what the old preset meant, materialised."""
-    return materialise(role, None)
-
-
-def legacy_role(stored: dict | None) -> Role:
-    """Stored -> LEGACY, for the downgrade only.
-
-    The old resolver lets a module stored on the membership win over the
-    preset, and a materialised map stores every module, so whichever role is
-    written here changes nothing the person can do. OWNER for workspace
-    administrators keeps the old last-owner guard satisfied.
-    """
-    return Role.OWNER if is_workspace_admin(workspace_actions(stored)) else Role.AUDITOR
 
 
 def exceeding(granter: dict[Module, set[Action]], wanted: dict[Module, set[Action]]) -> list[str]:

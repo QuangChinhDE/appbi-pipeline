@@ -51,10 +51,6 @@ def parse_template(raw: str) -> Role:
     return role
 
 
-#: The old name, for the organisation door until it is converted.
-parse_assignable_role = parse_template
-
-
 def complete_map(raw: dict | None) -> dict[str, list[str]]:
     """Validate a submitted map and store every module, absent ones as []."""
     try:
@@ -109,11 +105,10 @@ def view(membership: Membership, user: User) -> MemberView:
     perms = workspace_actions(membership.permissions)
     return MemberView(
         id=membership.id, user_id=user.id, email=user.email,
-        full_name=user.full_name, role=membership.role.value if membership.role else None,
+        full_name=user.full_name,
         created_at=membership.created_at,
         permissions=serialise(perms),
         levels={m.value: level_of(m, perms.get(m, set())) for m in Module},
-        customised=False,
         auth_provider=user.auth_provider,
     )
 
@@ -202,7 +197,7 @@ async def grant_seat(
     await assert_may_grant(session, ctx, workspace_id, user.id, permissions)
 
     membership = Membership(workspace_id=workspace_id, user_id=user.id,
-                            role=None, permissions=permissions)
+                            permissions=permissions)
     session.add(membership)
     await session.flush()
     await audit.record(
@@ -219,7 +214,7 @@ async def invite(
     payload: MemberInvite,
 ) -> tuple[Membership, User]:
     """Put somebody in a workspace, creating the account if it is new."""
-    permissions = seat_map(payload.role, payload.permissions)
+    permissions = seat_map(payload.template, payload.permissions)
     user = await ensure_user(
         session, email=payload.email, full_name=payload.full_name,
         password=payload.password,
@@ -233,7 +228,7 @@ async def update(
     membership: Membership, payload: MemberRoleUpdate,
 ) -> tuple[Membership, User | None]:
     """Replace a seat's actions -- explicitly, or from a template."""
-    after = seat_map(payload.role, payload.permissions)
+    after = seat_map(payload.template, payload.permissions)
     await assert_may_grant(session, ctx, workspace_id, membership.user_id, after)
     await assert_someone_can_administer(
         session, workspace_id, changing=membership.id, prospective=after,

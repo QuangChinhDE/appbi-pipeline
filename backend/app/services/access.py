@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.permissions import Action, Role, org_actions_from
+from app.core.permissions import Action, org_actions_from
 from app.models.enums import WorkspaceStatus
 from app.models.identity import Membership, Organization, OrganizationMembership, User, Workspace
 
@@ -37,20 +37,12 @@ class WorkspaceAccess:
     """A workspace the user can open, and how they got there."""
 
     workspace: Workspace
-    #: LEGACY, display only; never decides anything.
-    role: Role | None
     #: Set when the reach came from the organisation rather than a membership.
     #: The UI says "through the organisation" instead of implying somebody was
     #: added to this workspace by hand.
     via_organization: bool
-    #: What the membership stores on top of its preset, or None when it stores
-    #: nothing. Carried here because the request context needs it in the same
-    #: breath as the role, and fetching it separately is how the two come to
-    #: describe different memberships.
-    #:
-    #: Always None when the reach came through the organisation: that grant is
-    #: OWNER over a workspace the person may have no membership row in, so
-    #: there is nothing to depart from.
+    #: The membership's stored action map. None when the reach came through
+    #: the organisation or the platform flag, which hold every action.
     permissions: dict | None = None
 
 
@@ -143,7 +135,6 @@ async def reachable(session: AsyncSession, user: User) -> list[WorkspaceAccess]:
         )
         out.append(WorkspaceAccess(
             workspace=workspace,
-            role=membership.role if membership is not None else None,
             via_organization=via_org,
             permissions=stored,
         ))

@@ -42,7 +42,6 @@ class WorkspaceSummary(ORMModel):
     id: uuid.UUID
     name: str
     slug: str
-    role: str | None = None
     timezone: str = "Asia/Bangkok"
     status: str = "ACTIVE"
     #: How many people hold a seat in this workspace. Only filled by the
@@ -59,9 +58,6 @@ class OrganizationSummary(ORMModel):
     id: uuid.UUID
     name: str
     slug: str
-    #: The caller's role in it; None for a platform admin who administers the
-    #: deployment without belonging to this organisation.
-    role: str | None = None
     #: The organisation actions the caller holds.
     actions: list[str] = Field(default_factory=list)
     status: str = "ACTIVE"
@@ -78,16 +74,18 @@ class OrgMemberInvite(_EmailMixin, BaseModel):
     # Same bound as MemberInvite; the route runs `password_problems()`, which
     # is the policy that actually decides.
     password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=200)
-    #: Organisation actions to grant; `role` names a template when absent.
+    #: Organisation actions to grant; `template` names one when absent.
     actions: list[str] | None = None
-    role: str | None = None
+    #: A template name that fills the map when `permissions`/`actions` is absent.
+    template: str | None = None
 
 
 class OrgMemberRoleUpdate(BaseModel):
-    """The organisation actions to store; `role` names a template instead."""
+    """The organisation actions to store; `template` names one instead."""
 
     actions: list[str] | None = None
-    role: str | None = None
+    #: A template name that fills the map when `permissions`/`actions` is absent.
+    template: str | None = None
 
 
 class OrgMemberView(ORMModel):
@@ -95,8 +93,6 @@ class OrgMemberView(ORMModel):
     user_id: uuid.UUID
     email: str
     full_name: str
-    #: LEGACY, display only.
-    role: str | None = None
     actions: list[str] = Field(default_factory=list)
     created_at: datetime
 
@@ -134,7 +130,6 @@ class CurrentUser(BaseModel):
     is_platform_admin: bool
     workspace: WorkspaceSummary | None = None
     workspaces: list[WorkspaceSummary] = Field(default_factory=list)
-    role: str | None = None
     permissions: dict[str, list[str]] = Field(default_factory=dict)
     #: The level naming each module's action set, or `custom` where none does.
     #: Sent so the browser does not keep a second, drifting idea of what `edit`
@@ -168,22 +163,13 @@ class MemberView(BaseModel):
     user_id: uuid.UUID
     email: str
     full_name: str
-    #: LEGACY, display only; null for every seat created since roles stopped
-    #: deciding anything.
-    role: str | None = None
     created_at: datetime
-    #: What this person may actually do, resolved -- preset plus whatever the
-    #: membership stores on top of it. The editor renders from this, never from
-    #: the role, so what an administrator sees is what the gate will use.
+    #: What this person may do here: the stored map, as the gate reads it.
     permissions: dict[str, list[str]] = Field(default_factory=dict)
     #: The level naming each module's action set, or `custom` where none does.
     #: Derived here rather than in the browser so one definition of "this is
     #: what `edit` means" serves both.
     levels: dict[str, str] = Field(default_factory=dict)
-    #: True once somebody has departed from the preset. Drives nothing; it is
-    #: how the list can say "Operator (edited)" instead of implying a person
-    #: holds exactly what the preset says.
-    customised: bool = False
     #: How this account signs in: `password`, `google`, or `both` once a Google
     #: identity has been linked to an account that also has a password.
     auth_provider: str = "password"
@@ -193,7 +179,8 @@ class MemberInvite(_EmailMixin, BaseModel):
     email: str = Field(max_length=255)
     full_name: str = Field(min_length=1, max_length=255)
     #: Optional template name to start from when `permissions` is not sent.
-    role: str | None = None
+    #: A template name that fills the map when `permissions`/`actions` is absent.
+    template: str | None = None
     # The route runs `password_problems()`, which is the real policy. This
     # bound only stops an obviously-too-short value early; it said 8 while the
     # policy said 12, so an invite could set a password the owner of that
@@ -205,21 +192,15 @@ class MemberInvite(_EmailMixin, BaseModel):
     # it unless Google sign-in is actually configured -- an account with
     # neither is an account nobody can use.
     password: str | None = Field(default=None, min_length=MIN_PASSWORD_LENGTH, max_length=200)
-    #: Start from the role's preset and depart from it in the same request, so
-    #: inviting somebody with tailored access is one step rather than two.
+    #: The complete map to store. When absent, `template` fills it.
     permissions: dict[str, list[str] | str] | None = None
 
 
 class MemberRoleUpdate(BaseModel):
-    """A role, a permission map, or both.
+    """The complete permission map to store, or a template that fills it."""
 
-    Sending only `role` re-applies that preset and clears any departure from it
-    -- which is what picking a role from a dropdown should mean. Sending
-    `permissions` stores exactly that map. Sending both applies the preset and
-    then the departures, in that order.
-    """
-
-    role: str | None = None
+    #: A template name that fills the map when `permissions`/`actions` is absent.
+    template: str | None = None
     permissions: dict[str, list[str] | str] | None = None
 
 
@@ -275,12 +256,7 @@ class WorkspaceSeat(BaseModel):
     #: caller, and making it fetch a workspace's whole member list to learn one
     #: id would be a request per cell edited.
     membership_id: uuid.UUID
-    #: LEGACY, display only.
-    role: str | None = None
     permissions: dict[str, list[str]] = Field(default_factory=dict)
-    #: True once the membership departs from the preset its role names, so the
-    #: grid can say the role is no longer the whole answer.
-    customised: bool = False
 
 
 class PersonAcrossWorkspaces(BaseModel):
@@ -297,13 +273,11 @@ class PersonAcrossWorkspaces(BaseModel):
     full_name: str
     is_active: bool = True
     auth_provider: str = "password"
-    #: LEGACY, always null now; `org_actions` is the grant.
-    org_role: str | None = None
     #: Organisation actions held, or null when the person has no organisation
     #: row (a workspace seat only).
     org_actions: list[str] | None = None
     #: The organisation membership row, which is what that endpoint addresses.
-    #: None alongside a None `org_role`, and the two always travel together --
+    #: None alongside a None `org_actions`, and the two always travel together --
     #: sending the user id instead was a patch aimed at a row that does not
     #: exist, answered with "no such member".
     org_membership_id: uuid.UUID | None = None
@@ -313,12 +287,13 @@ class PersonAcrossWorkspaces(BaseModel):
 class SeatGrant(BaseModel):
     """One workspace and the module actions held in it.
 
-    `permissions` is the seat; `role` names a template to fill it from when
+    `permissions` is the seat; `template` names one to fill it from when
     `permissions` is not sent.
     """
 
     workspace_id: uuid.UUID
-    role: str | None = None
+    #: A template name that fills the map when `permissions`/`actions` is absent.
+    template: str | None = None
     permissions: dict[str, list[str] | str] | None = None
 
 
@@ -333,9 +308,9 @@ class OrgPersonCreate(_EmailMixin, BaseModel):
     email: str = Field(max_length=255)
     full_name: str = Field(min_length=1, max_length=255)
     password: str | None = Field(default=None, min_length=MIN_PASSWORD_LENGTH, max_length=200)
-    #: Organisation actions to grant. When absent, `org_role` names a template.
+    #: Organisation actions to grant. When absent, `org_template` names a template.
     org_actions: list[str] | None = None
-    org_role: str | None = None
+    org_template: str | None = None
     seats: list[SeatGrant] = Field(default_factory=list)
     #: Copy every seat this person has instead of listing them by hand. The
     #: most common onboarding sentence is "same as somebody who already does
@@ -357,7 +332,6 @@ class AccessChange(BaseModel):
     workspace_id: uuid.UUID
     workspace_name: str
     action: str
-    role: str | None = None
 
 
 class AccessChangeReport(BaseModel):

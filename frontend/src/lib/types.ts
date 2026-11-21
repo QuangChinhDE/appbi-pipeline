@@ -42,7 +42,6 @@ export interface WorkspaceSummary {
   id: string;
   name: string;
   slug: string;
-  role: string | null;
   timezone: string;
   status: string;
   /**
@@ -63,7 +62,6 @@ export interface OrganizationSummary {
   id: string;
   name: string;
   slug: string;
-  role: string | null;
   /** Organisation actions the caller holds. */
   actions?: string[];
   status: string;
@@ -75,7 +73,6 @@ export interface OrgMember {
   user_id: string;
   email: string;
   full_name: string;
-  role: string | null;
   actions: string[];
   created_at: string;
 }
@@ -90,7 +87,6 @@ export interface CurrentUser {
   is_platform_admin: boolean;
   workspace: WorkspaceSummary | null;
   workspaces: WorkspaceSummary[];
-  role: string | null;
   permissions: PermissionMap;
   /**
    * The level naming each module's action set, or `custom` where none does.
@@ -1343,14 +1339,11 @@ export interface Member {
   user_id: string;
   email: string;
   full_name: string;
-  role: string;
   created_at: string;
-  /** What this person may actually do, resolved: preset plus any departure. */
+  /** What this person may do here: the stored map, as the gate reads it. */
   permissions: PermissionMap;
   /** Per module, the level naming that action set, or `custom`. */
   levels: Record<string, string>;
-  /** True once somebody has departed from the preset named by `role`. */
-  customised: boolean;
   /** `password`, `google`, or `both`. */
   auth_provider: string;
 }
@@ -1421,12 +1414,8 @@ export interface WorkspaceSeat {
   workspace_id: string;
   /** The membership row the seat endpoints address. */
   membership_id: string;
-  /** LEGACY, display only; null for every seat created since roles stopped
-   *  deciding anything. */
-  role: string | null;
   /** The module actions held in this workspace -- the seat itself. */
   permissions: PermissionMap;
-  customised: boolean;
 }
 
 /** One row: a person, and everywhere they can reach. */
@@ -1436,8 +1425,6 @@ export interface PersonAcrossWorkspaces {
   full_name: string;
   is_active: boolean;
   auth_provider: string;
-  /** LEGACY, always null now. */
-  org_role: string | null;
   /** Organisation actions held, or null without an organisation row. */
   org_actions: string[] | null;
   /** The organisation membership row, which is what that endpoint addresses. */
@@ -1445,12 +1432,12 @@ export interface PersonAcrossWorkspaces {
   seats: WorkspaceSeat[];
 }
 
-/** One workspace, one role: what a seat is, as an administrator picks it. */
+/** One workspace and the module actions held there. */
 export interface SeatGrant {
   workspace_id: string;
-  /** The module actions to hold there; `role` names a template instead. */
+  /** The module actions to hold there; `template` names one instead. */
   permissions?: PermissionMap;
-  role?: string;
+  template?: string;
 }
 
 /** Somebody joining, and everywhere they join at once. */
@@ -1470,7 +1457,6 @@ export interface AccessChange {
   workspace_id: string;
   workspace_name: string;
   action: 'granted' | 'changed' | 'removed';
-  role: string | null;
 }
 
 export interface AccessChangeReport {

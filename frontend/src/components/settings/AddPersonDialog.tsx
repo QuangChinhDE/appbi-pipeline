@@ -76,7 +76,7 @@ export function AddPersonDialog({
       password: form.password.trim() || undefined,
       org_actions: form.org_actions,
       like_user_id: likeUser || undefined,
-      seats: Object.entries(seats).map(([workspace_id, role]) => ({ workspace_id, role })),
+      seats: Object.entries(seats).map(([workspace_id, template]) => ({ workspace_id, template })),
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['org-people'] });

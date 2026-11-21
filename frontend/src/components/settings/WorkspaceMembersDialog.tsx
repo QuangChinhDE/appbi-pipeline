@@ -53,7 +53,7 @@ export function WorkspaceMembersDialog({
 
   const [adding, setAdding] = React.useState(false);
   const [draft, setDraft] = React.useState({
-    email: '', full_name: '', role: 'ANALYST', password: '',
+    email: '', full_name: '', template: 'ANALYST', password: '',
   });
 
   const members = useQuery({
@@ -77,7 +77,7 @@ export function WorkspaceMembersDialog({
     onSuccess: () => {
       refresh();
       setAdding(false);
-      setDraft({ email: '', full_name: '', role: 'ANALYST', password: '' });
+      setDraft({ email: '', full_name: '', template: 'ANALYST', password: '' });
       toastSuccess(t('org.seatGranted'));
     },
     onError: (caught) => toastError(caught),
@@ -130,8 +130,8 @@ export function WorkspaceMembersDialog({
                 <Label htmlFor="seat-role" hint={t('template.addHint')}>
                   {t('template.fillFrom')}
                 </Label>
-                <Select id="seat-role" value={draft.role}
-                        onChange={(e) => setDraft({ ...draft, role: e.target.value })}>
+                <Select id="seat-role" value={draft.template}
+                        onChange={(e) => setDraft({ ...draft, template: e.target.value })}>
                   {Object.entries(TEMPLATE_KEYS).map(([id, key]) => (
                     <option key={id} value={id}>{t(key)}</option>
                   ))}

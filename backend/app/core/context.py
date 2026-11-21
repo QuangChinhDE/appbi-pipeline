@@ -11,7 +11,7 @@ import uuid
 from dataclasses import dataclass, field
 
 from app.core.permissions import (
-    Action, Module, OrgRole, Role, allowed, is_workspace_admin, org_actions_from,
+    Action, Module, allowed, is_workspace_admin, org_actions_from,
     org_allowed, org_require, require, workspace_actions,
 )
 
@@ -20,17 +20,9 @@ from app.core.permissions import (
 class RequestContext:
     user_id: uuid.UUID | None
     workspace_id: uuid.UUID
-    #: LEGACY, display only. No gate reads it: authority is the stored action
-    #: sets below. Kept so log lines and old clients still have a value.
-    role: Role | None
     trace_id: str
-    #: The organisation that owns `workspace_id`, and this user's standing in
-    #: it. `org_role` is None for a platform admin reaching a workspace they
-    #: administer without belonging to its organisation. Declared here, after
-    #: the last field without a default, because a dataclass refuses to order
-    #: them the other way round.
+    #: The organisation that owns `workspace_id`.
     organization_id: uuid.UUID | None = None
-    org_role: OrgRole | None = None
     email: str | None = None
     full_name: str | None = None
     is_platform_admin: bool = False
@@ -91,7 +83,7 @@ class RequestContext:
     def system(cls, workspace_id: uuid.UUID, trace_id: str, timezone: str = "Asia/Bangkok") -> "RequestContext":
         """Context for background workers: full rights, no user attribution."""
         return cls(
-            user_id=None, workspace_id=workspace_id, role=Role.PLATFORM_ADMIN,
+            user_id=None, workspace_id=workspace_id,
             trace_id=trace_id, full_name="system", timezone=timezone,
             # "Full rights" has to include the organisation axis, or a
             # background job inherits less authority than its docstring claims.

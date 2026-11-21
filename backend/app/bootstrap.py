@@ -16,7 +16,7 @@ from sqlalchemy.exc import DBAPIError
 from app.core.config import settings
 from app.core.db import Base, SessionLocal, engine
 from app.core.logging import configure_logging, log_event
-from app.core.permissions import OrgRole, Role, materialise, materialise_org
+from app.core.permissions import OrgRole, Role, materialise_org, template
 from email_validator import EmailNotValidError, validate_email
 
 from app.core.security import hash_password, password_problems, verify_password
@@ -334,7 +334,7 @@ async def _ensure_org_membership(session, organization, user, role: OrgRole) -> 
     )
     if existing is None:
         session.add(OrganizationMembership(
-            organization_id=organization.id, user_id=user.id, role=None,
+            organization_id=organization.id, user_id=user.id,
             actions=materialise_org(role),
         ))
 
@@ -436,7 +436,7 @@ async def _seed_demo(session, engine_instance) -> None:
         )
     )
     if membership is None:
-        session.add(Membership(workspace_id=workspace.id, user_id=admin.id, permissions=materialise(Role.OWNER, None)))
+        session.add(Membership(workspace_id=workspace.id, user_id=admin.id, permissions=template(Role.OWNER)))
 
     # A second tenant plus non-owner accounts make tenant isolation and RBAC
     # observable in the running system, not just in tests.
@@ -473,7 +473,7 @@ async def _seed_demo(session, engine_instance) -> None:
         )
         if exists is None:
             session.add(Membership(workspace_id=workspace.id, user_id=user.id,
-                                   permissions=materialise(role, None)))
+                                   permissions=template(role)))
         # Plain organisation members: they reach the workspaces they were added
         # to and no others, which is what makes the two layers observable.
         await _ensure_org_membership(session, organization, user, OrgRole.ORG_MEMBER)
@@ -485,7 +485,7 @@ async def _seed_demo(session, engine_instance) -> None:
                           engine_instance_id=engine_instance.id)
         session.add(other)
         await session.flush()
-        session.add(Membership(workspace_id=other.id, user_id=admin.id, permissions=materialise(Role.OWNER, None)))
+        session.add(Membership(workspace_id=other.id, user_id=admin.id, permissions=template(Role.OWNER)))
 
     await session.flush()
     await alerts.ensure_default_rules(session, workspace.id)
@@ -571,7 +571,7 @@ async def _bootstrap_admin(session, engine_instance) -> None:
         )
         session.add(workspace)
         await session.flush()
-    session.add(Membership(workspace_id=workspace.id, user_id=admin.id, permissions=materialise(Role.OWNER, None)))
+    session.add(Membership(workspace_id=workspace.id, user_id=admin.id, permissions=template(Role.OWNER)))
 
     await session.flush()
     await alerts.ensure_default_rules(session, workspace.id)

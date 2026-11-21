@@ -23,7 +23,6 @@ from app.core.permissions import (
     LEVELS,
     MODULE_ACTIONS,
     ORG_MATRIX,
-    ORG_ROLES_WITH_WORKSPACE_ACCESS,
     PRESETS,
     Action,
     Module,
@@ -32,7 +31,6 @@ from app.core.permissions import (
     ValidationErrorLike,
     allowed,
     catalogue,
-    effective,
     level_actions,
     level_of,
     levels_for,
@@ -44,6 +42,8 @@ from app.core.permissions import (
     parse_overrides,
     require,
     serialise,
+    template,
+    workspace_actions,
 )
 
 #: Actions that only make sense alongside being able to see the thing.
@@ -53,8 +53,9 @@ DERIVED_ACTIONS = [
 ]
 
 
-def perms(role: Role, overrides: dict | None = None) -> dict:
-    return effective(role, overrides)
+def perms(role: Role) -> dict:
+    """What a seat filled from this template holds."""
+    return workspace_actions(template(role))
 
 
 # ── the vocabulary ─────────────────────────────────────────────────────────
@@ -217,7 +218,7 @@ def test_reset_is_owner_only() -> None:
         role.value for role in Role
         if any(allowed(perms(role), module, Action.RESET) for module in Module)
     }
-    assert holders == {Role.OWNER.value, Role.PLATFORM_ADMIN.value}, holders
+    assert holders == {Role.OWNER.value}, holders
 
 
 def test_auditor_never_sees_data() -> None:
@@ -260,60 +261,44 @@ def test_connector_dev_touches_no_pipeline() -> None:
     assert allowed(resolved, Module.CONNECTORS, Action.CREATE)
 
 
-def test_assignable_roles_exclude_platform_admin() -> None:
-    """`is_platform_admin` is a property of the account, not a membership.
-    Offering it in a role picker writes a row the account never honours."""
-    assert Role.PLATFORM_ADMIN not in ASSIGNABLE_ROLES
-    assert set(ASSIGNABLE_ROLES) == set(Role) - {Role.PLATFORM_ADMIN}
+def test_every_template_is_offered() -> None:
+    """`is_platform_admin` is an account flag, so no template stands for it."""
+    assert set(ASSIGNABLE_ROLES) == set(Role)
+    assert "PLATFORM_ADMIN" not in {r.value for r in Role}
 
 
-# ── resolution: preset, then what the membership stores ────────────────────
+# ── resolution: the stored map is the whole answer ─────────────────────────
 
-def test_no_overrides_is_exactly_the_preset() -> None:
-    """The migration that was not needed. Every membership predating the
-    permissions column stores nothing, and must keep behaving identically."""
+def test_a_template_seat_holds_its_preset() -> None:
     for role in Role:
-        assert effective(role, None) == PRESETS[role]
-        assert effective(role, {}) == PRESETS[role]
+        resolved = perms(role)
+        for module in Module:
+            assert resolved[module] - {Action.MANAGE_ACCESS} == PRESETS[role][module] - {Action.MANAGE_ACCESS}, (
+                role.value, module.value)
 
 
-def test_an_empty_list_revokes_rather_than_falling_back() -> None:
-    """The difference between "nothing stored" and "stored nothing".
-
-    Falling back to the preset for an explicitly emptied module would make
-    revoking one module impossible -- the editor would save, report success,
-    and the permission would still be there.
-    """
-    resolved = effective(Role.OWNER, {"audit": []})
+def test_an_empty_list_revokes() -> None:
+    resolved = workspace_actions({"audit": [], "pipelines": ["view"]})
     assert resolved[Module.AUDIT] == set()
-    assert resolved[Module.PIPELINES] == PRESETS[Role.OWNER][Module.PIPELINES]
-
-
-def test_a_module_absent_from_the_map_keeps_its_preset() -> None:
-    """A module added to the product after somebody's permissions were last
-    edited must arrive with a sensible default, not silently denied."""
-    resolved = effective(Role.OPERATOR, {"alerts": ["view"]})
-    assert resolved[Module.ALERTS] == {Action.VIEW}
-    assert resolved[Module.MONITORING] == PRESETS[Role.OPERATOR][Module.MONITORING]
+    assert resolved[Module.PIPELINES] == {Action.VIEW}
 
 
 def test_a_stale_stored_action_narrows_and_never_widens() -> None:
     """A map written before a module lost an action must not grant it back."""
-    resolved = effective(Role.ANALYST, {"audit": ["view", "delete", "not_a_verb"]})
+    resolved = workspace_actions({"audit": ["view", "delete", "not_a_verb"]})
     assert resolved[Module.AUDIT] == {Action.VIEW}
 
 
 def test_a_stored_level_name_resolves_like_the_dropdown() -> None:
-    assert effective(Role.AUDITOR, {"pipelines": "operate"})[Module.PIPELINES] == {
+    assert workspace_actions({"pipelines": "operate"})[Module.PIPELINES] == {
         Action.VIEW, Action.OPERATE,
     }
 
 
-def test_platform_admin_ignores_every_override() -> None:
+def test_platform_admin_ignores_the_stored_map() -> None:
     """Administering the deployment cannot depend on never having been given a
     restricted seat in one of its workspaces."""
-    resolved = effective(Role.ANALYST, {"pipelines": [], "members": []},
-                         is_platform_admin=True)
+    resolved = workspace_actions({"pipelines": [], "members": []}, is_platform_admin=True)
     for module in Module:
         assert resolved[module] == set(MODULE_ACTIONS[module]), module.value
 
@@ -372,7 +357,7 @@ def test_catalogue_describes_every_module_and_only_real_levels() -> None:
 
 def test_require_refuses_and_says_why() -> None:
     with pytest.raises(ForbiddenError) as caught:
-        require(perms(Role.ANALYST), Module.PIPELINES, Action.DELETE, Role.ANALYST)
+        require(perms(Role.ANALYST), Module.PIPELINES, Action.DELETE)
     details = caught.value.details
     assert details["module"] == "pipelines"
     assert details["action"] == "delete"
@@ -394,8 +379,6 @@ def test_org_matrix_is_a_ladder() -> None:
 def test_only_org_owner_may_delete() -> None:
     """`delete` is what separates owning the organisation from running it: it
     gates every operation on an ORG_OWNER."""
-    # Organisation authority is a stored action set now; the old roles survive
-    # only as the templates the migration materialised them from.
     def held(role):
         return org_actions_from(materialise_org(role))
 
@@ -407,10 +390,9 @@ def test_only_org_owner_may_delete() -> None:
 def test_plain_org_member_reaches_no_workspace_implicitly() -> None:
     """Belonging to the organisation must not, by itself, open its workspaces:
     that is what the membership table is for."""
-    assert OrgRole.ORG_MEMBER not in ORG_ROLES_WITH_WORKSPACE_ACCESS
-    assert ORG_ROLES_WITH_WORKSPACE_ACCESS == frozenset(
-        {OrgRole.ORG_OWNER, OrgRole.ORG_ADMIN}
-    )
+    reach = {role for role in OrgRole
+             if Action.ACCESS_ALL_WORKSPACES in org_actions_from(materialise_org(role))}
+    assert reach == {OrgRole.ORG_OWNER, OrgRole.ORG_ADMIN}
 
 
 def test_no_org_role_means_no_org_authority() -> None:
