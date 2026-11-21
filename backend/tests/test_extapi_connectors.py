@@ -59,7 +59,9 @@ def test_nothing_is_stamped_as_a_cursor(connector) -> None:
                 continue
             for added in transformation["fields"]:
                 if declared.fold and added["path"] == [declared.fold.into]:
-                    # Built from the record's own keys, and never a cursor.
+                    # Built from the record's own keys -- by the fold and
+                    # nothing else -- and never a cursor.
+                    assert added["value"] == declared.fold.template(), name
                     assert not declared.incremental or (
                         declared.fold.into not in declared.incremental.candidates), name
                     continue
