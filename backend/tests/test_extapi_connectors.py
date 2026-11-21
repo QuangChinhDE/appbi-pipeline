@@ -84,6 +84,47 @@ def _parents(stream: dict) -> list[dict]:
     return [c["stream"] for r in routers for c in r.get("parent_stream_configs", [])]
 
 
+def _reads_changed_parents(stream: dict) -> bool:
+    router = stream["retriever"].get("partition_router") or []
+    routers = router if isinstance(router, list) else [router]
+    return any(c.get("incremental_dependency") for r in routers for c in r.get("parent_stream_configs", []))
+
+
+def test_deal_activity_reads_only_deals_changed_since_the_last_sync() -> None:
+    """One call per deal is the cost; a sync pays it only for deals whose
+    `updated_at` moved. The parent's cursor is fixed (not left empty for the
+    catalogue), filtered server-side, and its mark lives in the child state."""
+    sales = BY_KEY["source-base-sales"]
+    stream = compile_manifest(sales)["definitions"]["streams"]["deal_activity"]
+    (config,) = stream["retriever"]["partition_router"]["parent_stream_configs"]
+    assert config["incremental_dependency"] is True
+    deal = config["stream"]
+    assert deal["name"] == "deal"
+    assert deal["incremental_sync"]["cursor_field"] == "updated_at"
+    assert deal["incremental_sync"]["allow_catalog_defined_cursor_field"] is False
+    assert deal["incremental_sync"]["start_time_option"]["field_name"] == "last_update_stime"
+    assert deal["incremental_sync"]["end_time_option"]["field_name"] == "last_update_etime"
+    # Only the direct parent keeps a cursor: pipelines are still read whole.
+    assert all("incremental_sync" not in p for p in _parents(deal))
+    # A global mark: per-deal marks would re-admit every entry.
+    assert stream["incremental_sync"]["global_substream_cursor"] is True
+
+
+def test_changed_since_must_name_a_parent_cursor_candidate() -> None:
+    from dataclasses import replace
+
+    from app.connectors.base_vn._extapi import Parent
+
+    sales = BY_KEY["source-base-sales"]
+    bad = tuple(
+        replace(s, parent=Parent(stream="deal", partition_field="deal_id", stamp=True,
+                                 changed_since="name"))
+        if s.name == "deal_activity" else s
+        for s in sales.streams)
+    with pytest.raises(ValueError, match="changed_since"):
+        replace(sales, streams=bad).validate()
+
+
 @pytest.mark.parametrize("connector", ALL, ids=IDS)
 def test_a_parent_is_read_without_a_cursor(connector) -> None:
     """A child reads its parent for the ids; a parent carrying the empty
@@ -91,7 +132,8 @@ def test_a_parent_is_read_without_a_cursor(connector) -> None:
     def walk(stream: dict, path: str) -> None:
         for parent in _parents(stream):
             assert "$ref" not in parent, f"{path}: parent still referenced, not inlined"
-            assert "incremental_sync" not in parent, f"{path} -> {parent['name']}: parent has a cursor"
+            if not _reads_changed_parents(stream):
+                assert "incremental_sync" not in parent, f"{path} -> {parent['name']}: parent has a cursor"
             walk(parent, f"{path} -> {parent['name']}")
 
     for name, stream in compile_manifest(connector)["definitions"]["streams"].items():
@@ -184,3 +226,16 @@ def test_one_provider_may_own_both_base_headings() -> None:
     from app.connectors import providers
     base = next(p for p in providers() if p.key == "base_vn")
     assert base.categories == ("Base 1.0", "Base 3.0")
+
+
+@pytest.mark.parametrize("connector", ALL, ids=IDS)
+def test_a_throttled_call_waits_for_the_quota_window(connector) -> None:
+    """The gateway's 429 says when the quota resets; per-parent streams spend
+    one call per record and must wait for it rather than give up mid-window."""
+    for name, stream in compile_manifest(connector)["definitions"]["streams"].items():
+        handler = stream["retriever"]["requester"]["error_handler"]
+        first = handler["backoff_strategies"][0]
+        assert first["type"] == "WaitTimeFromHeader" and first["header"] == "Retry-After", (
+            f"{connector.app}.{name}")
+        assert any(f.get("action") == "RATE_LIMITED" and 429 in f.get("http_codes", [])
+                   for f in handler["response_filters"]), f"{connector.app}.{name}"

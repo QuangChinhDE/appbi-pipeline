@@ -446,6 +446,45 @@ SALES = ExtapiConnector(
                 "system_id": _SYSTEM,
             },
         ),
+        # The work stream of each deal: notes, calls, meetings, mails and the
+        # changelog. One call per deal, the 100 most recently updated
+        # entries (no paging). Measured 2026-11-21 on base.com.vn: entries
+        # repeat the deal id as `source_id`; numbers arrive as digit strings.
+        # Read only for deals updated since the last sync: the deal list is
+        # filtered server-side on `updated_at` and its mark is kept in this
+        # stream's state, so a sync never walks every deal again.
+        ExtapiStream(
+            name="deal_activity",
+            path="deal/get.activities",
+            extract=("feeds",),
+            primary_key=("id",),
+            body={"id": "{{ stream_partition.deal_id }}"},
+            parent=Parent(stream="deal", partition_field="deal_id", stamp=True,
+                          changed_since="updated_at"),
+            incremental=Incremental(candidates=("since", "last_update"), global_cursor=True),
+            properties={
+                "id": nullable("string", en="Activity id.", description_vi="Id hoạt động."),
+                "deal_id": nullable("string", en="Deal the activity belongs to.",
+                                    description_vi="Deal chứa hoạt động."),
+                "name": nullable("string", en="Title of the entry, e.g. Stage moved.",
+                                 description_vi="Tiêu đề hoạt động, ví dụ Stage moved."),
+                "content": nullable("string", en="Body of the entry.", description_vi="Nội dung hoạt động."),
+                "metatype": nullable("string", en="Kind of entry (internal, note, call, meeting, mail…).",
+                                     description_vi="Loại hoạt động (internal, note, call, meeting, mail…)."),
+                "model": nullable("string", en="Entry model, e.g. changelog.",
+                                  description_vi="Mô hình hoạt động, ví dụ changelog."),
+                "source_id": nullable("string", en="Id of the deal, as Base sends it.",
+                                      description_vi="Id deal, như Base trả về."),
+                "service_id": nullable("string", en="Pipeline of the deal.",
+                                       description_vi="Pipeline của deal."),
+                "user_id": nullable("integer", en="User id of the author.", description_vi="User id người tạo."),
+                "status": _STATUS,
+                "since": nullable("integer", en="When the work happened, Unix seconds.",
+                                  description_vi="Thời điểm diễn ra hoạt động, Unix timestamp (giây)."),
+                "last_update": nullable("integer", en="When the entry was last changed, Unix seconds.",
+                                        description_vi="Thời điểm hoạt động được cập nhật gần nhất, Unix timestamp (giây)."),
+            },
+        ),
         ExtapiStream(
             name="feed",
             path="feed/list",
