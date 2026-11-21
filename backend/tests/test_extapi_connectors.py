@@ -257,3 +257,45 @@ def test_deal_activity_cursor_is_never_when_the_work_happened() -> None:
     """`since` can be backdated past the mark and silently dropped."""
     stream = BY_KEY["source-base-sales"].stream("deal_activity")
     assert stream.incremental.candidates == ("last_update",)
+
+
+def test_dataset_records_page_through_a_form_body() -> None:
+    """`dataset/records` reads `page` / `page_size` only from a form body; in
+    JSON page 2 came back empty and every dataset stopped at 50 records."""
+    stream = compile_manifest(BY_KEY["source-base-dataset"])["definitions"]["streams"]["record"]
+    retriever = stream["retriever"]
+    assert "request_body_json" not in retriever["requester"]
+    assert retriever["requester"]["request_body_data"]["dataset_id"] == (
+        "{{ stream_partition.dataset_id }}")
+    paginator = retriever["paginator"]
+    assert paginator["page_size_option"] == {
+        "type": "RequestOption", "field_name": "page_size", "inject_into": "body_data"}
+    assert paginator["page_token_option"]["inject_into"] == "body_data"
+    assert paginator["page_token_option"]["field_name"] == "page"
+    strategy = paginator["pagination_strategy"]
+    assert (strategy["page_size"], strategy["start_from_page"],
+            strategy["inject_on_first_request"]) == (50, 1, False)
+
+
+def _json_injected():
+    from app.connectors.base_vn._extapi import Before, Incremental, Keyset, Offset
+
+    return {
+        "incremental": Incremental(candidates=("id",)),
+        "paginate": True,
+        "before": Before(field="since", param="before", size=50),
+        "keyset": Keyset(keys=("before",), size=50),
+        "offset": Offset(size=50),
+    }
+
+
+@pytest.mark.parametrize("option", ["incremental", "paginate", "before", "keyset", "offset"])
+def test_a_form_body_refuses_what_would_inject_into_json(option) -> None:
+    from dataclasses import replace
+
+    dataset = BY_KEY["source-base-dataset"]
+    value = _json_injected()[option]
+    bad = tuple(replace(s, pages=None, **{option: value}) if s.name == "record" else s
+                for s in dataset.streams)
+    with pytest.raises(ValueError, match="form body"):
+        replace(dataset, streams=bad).validate()

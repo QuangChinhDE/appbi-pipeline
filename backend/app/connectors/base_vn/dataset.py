@@ -8,23 +8,24 @@ Ha Noi", 7 datasets):
 * `datasets/get` returns every dataset in one response, each with its field
   definitions in `form[]` and `since` / `last_update` (epoch seconds)
 * `dataset/get` takes `{"id"}` and returns the same object for one dataset
-* `dataset/records` takes `{"dataset_id"}` and returns **at most 50 records**,
-  with the true total in `num_items` / `summary.total_count`: 50 of 89 and
-  50 of 5,505 on the two larger datasets. No paging parameter was found --
-  page, page_id, offset, limit, per_page, cursor and a dozen others were sent
-  in the JSON body, as form fields and in the query string, and none changed
-  the result. Neither did any time filter (updated_from, last_update_from,
-  updated_at_from, …), tested with a mark past every record's `last_update`.
+* `dataset/records` takes `{"dataset_id"}` and returns at most 50 records a
+  page, with the true total in `num_items` / `summary.total_count`.
+
+Paging, measured 2026-11-21 against `extapis.base.com.vn` (43 datasets): the
+endpoint pages on `page` (from 1) and `page_size` -- but only in a
+**form-urlencoded body**. The same fields in a JSON body are not read: page 2
+came back empty, which is why the 2026-10-19 measurement found no paging at
+all. `page_size` above 50 still returns 50. Read that way, the three datasets
+that had stopped at 50 returned 155 of 155, 165 of 165 and 62 of 62.
 
 Why everything is full refresh
 ------------------------------
 
-Records and datasets carry real timestamps (`since`, `last_update`), so they
-qualify for incremental once the API can filter or page on them. It cannot
-yet, and the product owner asked for full refresh until it does. When Base
-documents the paging and filter parameters, `record` gets both: paging so it
-stops at 50 no longer, and incremental with the cursor picked by the
-workspace from `since` / `last_update`.
+Records and datasets carry real timestamps (`since`, `last_update`), but no
+time filter was found (updated_from, last_update_from, updated_at_from, …,
+tested in JSON on 2026-10-19), and the product owner asked for full refresh
+until the API can filter. Incremental would then use the cursor picked by
+the workspace from `since` / `last_update`.
 
 Custom field values arrive under per-field keys `form_<field id>`, each an
 object `{id, code, name, type, value}`. The schema stays open for them.
@@ -32,7 +33,7 @@ object `{id, code, name, type, value}`. The schema stays open for them.
 
 from __future__ import annotations
 
-from ._extapi import ExtapiConnector, ExtapiStream, Parent, nullable, obj
+from ._extapi import ExtapiConnector, ExtapiStream, PageNumber, Parent, nullable, obj
 
 _SINCE = nullable("integer", en="When it was created, Unix seconds.",
                   description_vi="Thời điểm tạo, Unix timestamp (giây).")
@@ -116,7 +117,8 @@ DATASET = ExtapiConnector(
                 **_FIELD,
             },
         ),
-        # Capped at 50 per dataset by the API today; see the module docstring.
+        # 50 a page at most, whatever `page_size` says; pages read from a
+        # form body only. See the module docstring.
         ExtapiStream(
             name="record",
             path="dataset/records",
@@ -124,6 +126,8 @@ DATASET = ExtapiConnector(
             primary_key=("id",),
             body={"dataset_id": "{{ stream_partition.dataset_id }}"},
             parent=Parent(stream="dataset", partition_field="dataset_id"),
+            form=True,
+            pages=PageNumber(size=50, size_param="page_size", start=1, on_first_request=False),
             properties={
                 "id": nullable("string", en="Record id.", description_vi="Id record."),
                 "dataset_id": nullable("string", en="Dataset the record belongs to.",
