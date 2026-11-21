@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Response
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.api.deps import AdminDep, CtxDep, SessionDep
 from app.api.v1.presenters import connector_detail, connector_view, run_view
@@ -31,7 +31,7 @@ from app.schemas.domain import (
 )
 from app.services import (
     alerts as alert_service, audit, catalog, health as health_service, monitoring,
-    reconcile,
+    reconcile, resource_access,
 )
 
 _ICON_DIR = Path(__file__).resolve().parents[2] / "resources" / "connector_icons"
@@ -45,6 +45,7 @@ router = APIRouter(tags=["operations"])
 @router.get("/overview", response_model=OverviewResponse)
 async def overview(session: SessionDep, ctx: CtxDep) -> OverviewResponse:
     ctx.require(Module.MONITORING, Action.VIEW)
+    hidden = await resource_access.hidden_all(session, ctx)
 
     async def to_views(runs) -> list[RunView]:
         from app.services import runs as run_service
@@ -60,14 +61,16 @@ async def overview(session: SessionDep, ctx: CtxDep) -> OverviewResponse:
     failures = await monitoring.recent_runs(
         session, ctx.workspace_id,
         statuses=[RunStatus.FAILED, RunStatus.FAILED_TO_START, RunStatus.TIMED_OUT], limit=5,
+        hidden=hidden["PIPELINE"],
     )
     running = await monitoring.recent_runs(
         session, ctx.workspace_id,
         statuses=[RunStatus.QUEUED, RunStatus.STARTING, RunStatus.RUNNING,
-                  RunStatus.CANCEL_REQUESTED], limit=5,
+                  RunStatus.CANCEL_REQUESTED], limit=5, hidden=hidden["PIPELINE"],
     )
     successes = await monitoring.recent_runs(
         session, ctx.workspace_id, statuses=[RunStatus.SUCCEEDED], limit=5,
+        hidden=hidden["PIPELINE"],
     )
 
     rows, _ = await monitoring.monitoring_rows(session, ctx)
@@ -80,7 +83,7 @@ async def overview(session: SessionDep, ctx: CtxDep) -> OverviewResponse:
 
     return OverviewResponse(
         health=await health_service.build(session, ctx),
-        kpis=OverviewKpis(**await monitoring.kpis(session, ctx.workspace_id)),
+        kpis=OverviewKpis(**await monitoring.kpis(session, ctx.workspace_id, hidden)),
         recent_failures=await to_views(failures),
         running=await to_views(running),
         recent_successes=await to_views(successes),
@@ -239,7 +242,7 @@ async def notifications(
 @router.get("/alerts/unread-count")
 async def unread(session: SessionDep, ctx: CtxDep) -> dict[str, int]:
     ctx.require(Module.ALERTS, Action.VIEW)
-    return {"count": await alert_service.unread_count(session, ctx.workspace_id)}
+    return {"count": await alert_service.unread_count(session, ctx.workspace_id, ctx)}
 
 
 @router.post("/alerts/notifications/acknowledge", response_model=Acknowledged)
@@ -269,6 +272,23 @@ async def audit_log(
 ) -> Paginated[AuditEventView]:
     ctx.require(Module.AUDIT, Action.VIEW)
     stmt = select(AuditEvent).where(AuditEvent.workspace_id == ctx.workspace_id)
+    # Audit rows name their resource. A restricted pipeline, source or
+    # destination the reader cannot see is left out, not just unnamed.
+    hidden = await resource_access.hidden_all(session, ctx)
+    for kind, ids in hidden.items():
+        if ids:
+            stmt = stmt.where(or_(AuditEvent.resource_type != kind,
+                                  resource_access.excluding(AuditEvent.resource_id, ids)))
+    if hidden["PIPELINE"]:
+        # A run's events name the pipeline it belongs to.
+        from app.models.run import PipelineRun
+
+        hidden_runs = select(PipelineRun.id).where(
+            PipelineRun.workspace_id == ctx.workspace_id,
+            PipelineRun.pipeline_id.in_(hidden["PIPELINE"]))
+        stmt = stmt.where(or_(AuditEvent.resource_type != "RUN",
+                              AuditEvent.resource_id.is_(None),
+                              ~AuditEvent.resource_id.in_(hidden_runs)))
     if action:
         stmt = stmt.where(AuditEvent.action.like(f"{action}%"))
     if resource_type:

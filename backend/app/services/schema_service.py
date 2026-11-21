@@ -131,7 +131,7 @@ async def discover(
 ) -> SchemaSnapshot:
     """Run discover against the source and persist an immutable snapshot."""
     ctx.require(Module.SOURCES, Action.OPERATE)
-    source = await actors.get(session, ctx, actors.SOURCE, source_id)
+    source = await actors.get(session, ctx, actors.SOURCE, source_id, enforce=False)
 
     now = utcnow()
     if not force and source.discover_locked_until and source.discover_locked_until > now:
@@ -400,11 +400,13 @@ async def approve(
     """Accept a snapshot as the pipeline's active schema (section 9.3 step 7-8)."""
     from app.models.enums import PipelineStatus
 
-    ctx.require(Module.PIPELINES, Action.EDIT)
+    from app.services import pipelines as pipeline_service
+
+    await pipeline_service.require_on(session, ctx, pipeline, Action.EDIT)
     if drop_removed:
         # Dropping streams stops delivering columns downstream models read, and
         # the rows already in the warehouse stay behind as a partial history.
-        ctx.require(Module.PIPELINES, Action.RESET)
+        await pipeline_service.require_on(session, ctx, pipeline, Action.RESET)
     before_hash = None
     if pipeline.active_schema_snapshot_id:
         previous = await session.get(SchemaSnapshot, pipeline.active_schema_snapshot_id)

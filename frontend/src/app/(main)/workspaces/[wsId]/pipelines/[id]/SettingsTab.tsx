@@ -8,7 +8,6 @@ import { Card } from '@/components/layout/PageLayout';
 import { HealthBadge } from '@/components/integrations/Badges';
 import { ScheduleEditor } from '@/components/integrations/ScheduleEditor';
 import { Button } from '@/components/ui/Button';
-import { usePermissions } from '@/hooks/use-permissions';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { Spinner } from '@/components/ui/Feedback';
 import { ConfirmDialog } from '@/components/ui/Modal';
@@ -58,6 +57,11 @@ export function SettingsTab({
   pipeline: PipelineDetail;
   onDelete: () => void;
 }) {
+  // What the server resolved for this one pipeline -- module ceiling and any
+  // per-pipeline grant included. The browser never re-derives it.
+  const held = new Set(pipeline.available_actions);
+  const canEdit = held.has('EDIT');
+  const canDelete = held.has('DELETE');
   const { t, locale } = useI18n();
   const workspaceId = useWorkspaceId();
   const { destinationNaming } = useEngineCapabilities();
@@ -215,7 +219,8 @@ export function SettingsTab({
           </Button>
           <Button
             variant="primary"
-            disabled={!dirty}
+            disabled={!dirty || !canEdit}
+            title={canEdit ? undefined : t('access.reason.edit')}
             loading={save.isPending}
             onClick={() => save.mutate()}
             leadingIcon={<Save className="h-3.5 w-3.5" />}
@@ -259,6 +264,8 @@ export function SettingsTab({
               className="mt-3"
               variant="danger"
               onClick={onDelete}
+              disabled={!canDelete}
+              title={canDelete ? undefined : t('access.reason.delete')}
               leadingIcon={<Trash2 className="h-3.5 w-3.5" />}
             >
               {t('pipelines.settings.deleteAction')}
@@ -271,6 +278,7 @@ export function SettingsTab({
         pipelineId={pipeline.id}
         locale={locale}
         running={pipeline.health.code === 'RUNNING'}
+        canReset={held.has('RESET')}
       />
     </div>
   );
@@ -305,18 +313,16 @@ function SummaryRow({ label, value }: { label: string; value: React.ReactNode })
  * the edit with no error anywhere.
  */
 function ConnectionStatePanel({
-  pipelineId, locale, running,
+  pipelineId, locale, running, canReset,
 }: {
   pipelineId: string;
   locale: string;
   running: boolean;
+  /** `reset` on this pipeline, as the server resolved it. Rewinding the
+   *  cursor re-delivers history into the warehouse, so it is not `operate`. */
+  canReset: boolean;
 }) {
   const { t } = useI18n();
-  const { can } = usePermissions();
-  // Rewinding the cursor re-delivers history into the warehouse, so it sits
-  // behind `reset` rather than `operate`. Without this the panel offered a Save
-  // button to every role and answered 403 when it was pressed.
-  const canReset = can('pipelines', 'reset');
   const queryClient = useQueryClient();
   const [enabled, setEnabled] = React.useState(false);
   const [draft, setDraft] = React.useState<string | null>(null);

@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/Button';
 import { ErrorState, Spinner } from '@/components/ui/Feedback';
 import { ConfirmDialog } from '@/components/ui/Modal';
 import { Tabs } from '@/components/ui/Tabs';
+import { ShareDialog } from '@/components/settings/ShareDialog';
 import { cn } from '@/lib/utils';
 import { useWorkspaceId } from '@/hooks/use-current-user';
 import { useUrlTab } from '@/hooks/use-url-tab';
@@ -44,6 +45,7 @@ export default function PipelineDetailPage() {
   const { tab, hrefForQuery, queryValue, setQuery } = useUrlTab(TABS, 'status');
   const [failure, setFailure] = React.useState<RemediationInput | null>(null);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
+  const [sharing, setSharing] = React.useState(false);
 
   const { data: pipeline, isLoading, error, refetch } = useQuery({
     queryKey: qk.pipeline(workspaceId, pipelineId),
@@ -158,6 +160,12 @@ export default function PipelineDetailPage() {
     }));
   };
 
+  // The server resolved these for this one pipeline -- module ceiling and any
+  // per-pipeline grant -- so the browser shows exactly what the API allows.
+  const held = new Set(pipeline.available_actions);
+  const canOperate = ['RUN_NOW', 'PAUSE', 'RESUME', 'CANCEL_RUN'].some((a) => held.has(a));
+  const canEdit = held.has('EDIT');
+
   const hasSchemaChanges = diff.data
     && (diff.data.added.length + diff.data.removed.length + diff.data.changed.length) > 0;
 
@@ -171,6 +179,9 @@ export default function PipelineDetailPage() {
         enabled={pipeline.status !== 'PAUSED'}
         onToggleEnabled={() => toggleEnabled.mutate()}
         toggling={toggleEnabled.isPending}
+        canOperate={canOperate}
+        canShare={held.has('MANAGE_ACCESS')}
+        onShare={() => setSharing(true)}
       />
 
       {/* Same as the header above it: the rule runs the width of the page,
@@ -265,6 +276,8 @@ export default function PipelineDetailPage() {
                   <Button
                     size="xs"
                     variant="primary"
+                    disabled={!canEdit}
+                    title={canEdit ? undefined : t('access.reason.edit')}
                     loading={approveSchema.isPending}
                     onClick={() => approveSchema.mutate(diff.data!.to_snapshot_id!)}
                   >
@@ -277,7 +290,9 @@ export default function PipelineDetailPage() {
             )}
             <SchemaTab
               streams={streams}
-              saving={saveStreams.isPending}
+              // Read-only for anyone without `edit` here: every control in the
+              // tab is already disabled while a save is in flight.
+              saving={saveStreams.isPending || !canEdit}
               onChange={(next) => saveStreams.mutate(next)}
               onOpenStream={(stream) => setQuery({ stream: stream.id })}
               onRefreshSchema={() => rediscover.mutate()}
@@ -294,10 +309,20 @@ export default function PipelineDetailPage() {
       <StreamDetailModal
         stream={openStream}
         open={openStream !== null}
-        saving={saveStreams.isPending}
+        saving={saveStreams.isPending || !canEdit}
         onClose={() => setQuery({ stream: null }, { replace: true })}
         onChange={(patch) => { if (openStream) patchOneStream(openStream, patch); }}
       />
+
+      {held.has('MANAGE_ACCESS') && (
+        <ShareDialog
+          open={sharing}
+          onClose={() => setSharing(false)}
+          resourceType="PIPELINE"
+          resourceId={pipeline.id}
+          resourceName={pipeline.name}
+        />
+      )}
 
       <ConfirmDialog
         open={confirmDelete}

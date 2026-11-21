@@ -24,11 +24,13 @@ import { Button } from '@/components/ui/Button';
 import { Input, Label } from '@/components/ui/Input';
 import { ErrorState } from '@/components/ui/Feedback';
 import { Card } from '@/components/layout/PageLayout';
+import { useOrgActionLabel } from '@/components/settings/AccessParts';
 
-const ORG_ROLE_IDS = ['ORG_OWNER', 'ORG_ADMIN', 'ORG_MEMBER'];
+const ORG_ACTION_IDS = ['view', 'edit', 'create', 'delete', 'admin', 'access_all_workspaces'];
 
 export default function AdminOrganizationPage() {
-  const { t, tf } = useI18n();
+  const { t } = useI18n();
+  const orgLabel = useOrgActionLabel();
   const queryClient = useQueryClient();
   const { canOrg } = usePermissions();
   const { data: me } = useCurrentUser();
@@ -108,13 +110,12 @@ export default function AdminOrganizationPage() {
               </dd>
             </div>
             <div className="flex items-center justify-between gap-3 border-b border-[rgb(var(--border-line))] py-1.5">
-              <dt className="text-text-tertiary">{t('org.yourRole')}</dt>
-              <dd>
-                {me?.organization?.role ? (
-                  <Badge variant="subtle" size="sm">
-                    {tf([`orgRole.${me.organization.role}`], me.organization.role)}
-                  </Badge>
-                ) : '—'}
+              <dt className="text-text-tertiary">{t('access.yourOrgActions')}</dt>
+              <dd className="flex flex-wrap justify-end gap-1">
+                {(me?.organization_permissions ?? []).length === 0 ? '—'
+                  : (me?.organization_permissions ?? []).map((action) => (
+                    <Badge key={action} variant="subtle" size="xs">{orgLabel(action)}</Badge>
+                  ))}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-3 py-1.5">
@@ -125,20 +126,13 @@ export default function AdminOrganizationPage() {
         </div>
       </Card>
 
-      <Card title={t('org.roleDescriptions')}>
-        {/* Three short rows. Down one column on a wide monitor they put the
-            role and its meaning a screen apart. */}
+      <Card title={t('access.orgActionsTitle')}>
         <ul className="grid gap-x-8 gap-y-1 lg:grid-cols-3">
-          {ORG_ROLE_IDS.map((id) => (
+          {ORG_ACTION_IDS.map((id) => (
             <li key={id} className="flex items-start gap-2 py-1.5">
               <ShieldCheck className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-text-quaternary" />
-              <span>
-                <span className="block text-caption font-emphasis text-text-primary">
-                  {tf([`orgRole.${id}`], id)}
-                </span>
-                <span className="text-tiny leading-relaxed text-text-tertiary">
-                  {tf([`orgRole.${id}.hint`], '')}
-                </span>
+              <span className="block text-caption font-emphasis text-text-primary">
+                {orgLabel(id)}
               </span>
             </li>
           ))}

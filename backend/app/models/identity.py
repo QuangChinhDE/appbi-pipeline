@@ -13,7 +13,6 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base, TimestampMixin
-from app.core.permissions import OrgRole, Role
 from app.models.enums import WorkspaceStatus
 
 
@@ -110,7 +109,10 @@ class OrganizationMembership(Base, TimestampMixin):
         PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False, index=True,
     )
-    role: Mapped[OrgRole] = mapped_column(SAEnum(OrgRole, name="org_role"), nullable=False)
+    #: Organisation actions this person holds, e.g. ["view", "create"]. See
+    #: `app.core.permissions.ORG_ACTIONS`.
+    actions: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=sa_text("'[]'::jsonb"))
 
     user: Mapped["User"] = relationship(lazy="joined")
     organization: Mapped[Organization] = relationship(back_populates="memberships")
@@ -158,16 +160,10 @@ class Membership(Base, TimestampMixin):
     user_id: Mapped[uuid.UUID] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    role: Mapped[Role] = mapped_column(SAEnum(Role, name="member_role"), nullable=False)
-    #: What this membership holds *instead of* what its role's preset says,
-    #: as `{module: [action, ...]}`.
-    #:
-    #: NULL means "exactly the preset", which is what every row meant before
-    #: this column existed -- so no membership was migrated and a preset
-    #: improved in Python still reaches everybody who never departed from it.
-    #: A module missing from a stored map falls back to the preset too, so a
-    #: module added to the product later does not arrive silently denied.
-    permissions: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    #: The complete `{module: [action, ...]}` this person holds here. A module
+    #: it does not mention is a module the person cannot touch.
+    permissions: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=sa_text("'{}'::jsonb"))
 
     user: Mapped[User] = relationship(back_populates="memberships", lazy="joined")
     workspace: Mapped[Workspace] = relationship(back_populates="memberships", lazy="joined")

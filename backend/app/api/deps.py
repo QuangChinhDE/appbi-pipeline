@@ -137,14 +137,13 @@ async def request_context(
             "That workspace is not active.", code="WORKSPACE_INACTIVE",
         )
 
-    org_role = await access.org_role_of(session, user, workspace.organization_id)
+    org_actions = await access.org_actions_of(session, user, workspace.organization_id)
     workspace_id_var.set(str(workspace.id))
     return RequestContext(
         user_id=user.id,
         workspace_id=workspace.id,
-        role=chosen.role,
         organization_id=workspace.organization_id,
-        org_role=org_role,
+        org_action_list=org_actions,
         trace_id=getattr(request.state, "trace_id", ""),
         email=user.email,
         full_name=user.full_name,

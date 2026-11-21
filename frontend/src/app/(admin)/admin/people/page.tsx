@@ -9,37 +9,32 @@
  * team, or leaves, and answering it meant opening every workspace in turn.
  *
  * So the grid is the page: one row per person, one column per workspace, and
- * the cell is the seat. Changing a cell grants, changes or revokes that seat
- * without the session ever leaving the console.
+ * the cell is the seat -- the module actions held there, summarised. Editing
+ * happens on the person page, where each scope is shown in full. No role is
+ * chosen anywhere: authority is the actions granted.
  */
 
 import * as React from 'react';
 import Link from 'next/link';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { ShieldCheck, UserPlus } from 'lucide-react';
 
 import { authApi, organizationApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useCurrentUser } from '@/hooks/use-current-user';
-import { toastError, toastSuccess } from '@/hooks/use-toast';
 import { useI18n } from '@/providers/LanguageProvider';
 import { Badge } from '@/components/ui/Badge';
-import { Input, Select } from '@/components/ui/Input';
+import { Input } from '@/components/ui/Input';
 import { EmptyState, ErrorState, TableSkeleton } from '@/components/ui/Feedback';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/layout/PageLayout';
 import { AddPersonDialog } from '@/components/settings/AddPersonDialog';
+import { SeatSummary, useOrgActionLabel } from '@/components/settings/AccessParts';
 import type { WorkspaceSeat } from '@/lib/types';
 
-const ROLE_IDS = ['OWNER', 'DATA_ADMIN', 'CONNECTOR_DEV', 'OPERATOR', 'ANALYST', 'AUDITOR'];
-const ORG_ROLE_IDS = ['ORG_OWNER', 'ORG_ADMIN', 'ORG_MEMBER'];
-
-/** The value a cell shows when somebody holds no seat in that workspace. */
-const NO_SEAT = '';
-
 export default function AdminPeoplePage() {
-  const { t, tf } = useI18n();
-  const queryClient = useQueryClient();
+  const { t } = useI18n();
+  const orgLabel = useOrgActionLabel();
   const { data: me } = useCurrentUser();
   const [filter, setFilter] = React.useState('');
   const [adding, setAdding] = React.useState(false);
@@ -55,46 +50,6 @@ export default function AdminPeoplePage() {
   const people = useQuery({
     queryKey: ['org-people'],
     queryFn: organizationApi.people,
-  });
-
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ['org-people'] });
-    queryClient.invalidateQueries({ queryKey: ['org-overview'] });
-    queryClient.invalidateQueries({ queryKey: ['org-workspaces'] });
-  };
-
-  const setSeat = useMutation({
-    mutationFn: async (change: {
-      workspaceId: string; userId: string; email: string; fullName: string;
-      memberId: string | null; role: string;
-    }) => {
-      if (change.role === NO_SEAT) {
-        if (!change.memberId) return;
-        await organizationApi.removeWorkspaceMember(change.workspaceId, change.memberId);
-        return;
-      }
-      if (change.memberId) {
-        await organizationApi.updateWorkspaceMember(
-          change.workspaceId, change.memberId, { role: change.role },
-        );
-        return;
-      }
-      // No seat yet. The account already exists -- everybody on this page does
-      // -- so no password is sent, and the API adds them with the credential
-      // they already use.
-      await organizationApi.addWorkspaceMember(change.workspaceId, {
-        email: change.email, full_name: change.fullName, role: change.role,
-      });
-    },
-    onSuccess: () => { invalidate(); toastSuccess(t('admin.seatSaved')); },
-    onError: (caught) => { invalidate(); toastError(caught); },
-  });
-
-  const setOrgRole = useMutation({
-    mutationFn: ({ id, role }: { id: string; role: string }) =>
-      organizationApi.updateRole(id, role),
-    onSuccess: () => { invalidate(); toastSuccess(t('settings.roleUpdated')); },
-    onError: (caught) => toastError(caught),
   });
 
   if (people.error) {
@@ -167,7 +122,7 @@ export default function AdminPeoplePage() {
                     {t('settings.colUser')}
                   </th>
                   <th scope="col" className="w-44 px-3 py-2.5 font-emphasis">
-                    {t('admin.colOrgRole')}
+                    {t('access.scope.org')}
                   </th>
                   {workspaces.map((workspace) => (
                     <th key={workspace.id} scope="col"
@@ -212,30 +167,18 @@ export default function AdminPeoplePage() {
                       </td>
 
                       <td className="px-3 py-2.5">
-                        {person.org_role === null ? (
+                        {person.org_actions === null ? (
                           <span className="text-tiny text-text-quaternary">
                             {t('admin.notInOrg')}
                           </span>
-                        ) : isMe ? (
-                          // Demoting yourself out of the console you are
-                          // standing in is a door that locks behind you.
-                          <Badge variant="neutral" size="sm">
-                            {tf([`orgRole.${person.org_role}`], person.org_role)}
-                          </Badge>
                         ) : (
-                          <Select
-                            size="sm"
-                            className="w-40"
-                            value={person.org_role}
-                            aria-label={t('admin.orgRoleFor', { name: person.full_name })}
-                            onChange={(event) => setOrgRole.mutate({
-                              id: person.org_membership_id!, role: event.target.value,
-                            })}
-                          >
-                            {ORG_ROLE_IDS.map((id) => (
-                              <option key={id} value={id}>{tf([`orgRole.${id}`], id)}</option>
+                          <span className="flex flex-wrap gap-1">
+                            {person.org_actions.filter((a) => a !== 'view').length === 0 ? (
+                              <Badge variant="neutral" size="xs">{orgLabel('view')}</Badge>
+                            ) : person.org_actions.filter((a) => a !== 'view').map((a) => (
+                              <Badge key={a} variant="subtle" size="xs">{orgLabel(a)}</Badge>
                             ))}
-                          </Select>
+                          </span>
                         )}
                       </td>
 
@@ -243,31 +186,18 @@ export default function AdminPeoplePage() {
                         const seat = seatIndex.get(`${person.user_id}:${workspace.id}`);
                         return (
                           <td key={workspace.id} className="px-3 py-2.5">
-                            <Select
-                              size="sm"
-                              className="w-44"
-                              value={seat?.role ?? NO_SEAT}
-                              aria-label={t('admin.seatFor', {
-                                name: person.full_name, workspace: workspace.name,
-                              })}
-                              onChange={(event) => setSeat.mutate({
-                                workspaceId: workspace.id,
-                                userId: person.user_id,
-                                email: person.email,
-                                fullName: person.full_name,
-                                memberId: seat?.membership_id ?? null,
-                                role: event.target.value,
-                              })}
-                            >
-                              <option value={NO_SEAT}>{t('admin.noSeat')}</option>
-                              {ROLE_IDS.map((id) => (
-                                <option key={id} value={id}>{t(`role.${id}`)}</option>
-                              ))}
-                            </Select>
-                            {seat?.customised && (
-                              <p className="mt-0.5 text-tiny text-text-quaternary">
-                                {t('settings.roleEdited')}
-                              </p>
+                            {seat ? (
+                              <Link href={`/admin/people/${person.user_id}`}
+                                    className="block rounded hover:bg-surface-2"
+                                    aria-label={t('admin.seatFor', {
+                                      name: person.full_name, workspace: workspace.name,
+                                    })}>
+                                <SeatSummary map={seat.permissions} total={10} />
+                              </Link>
+                            ) : (
+                              <span className="text-tiny text-text-quaternary">
+                                {t('admin.noSeat')}
+                              </span>
                             )}
                           </td>
                         );

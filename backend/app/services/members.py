@@ -1,102 +1,116 @@
-"""Who belongs to a workspace, and what they may do there.
+"""Who belongs to a workspace, and which module actions they hold there.
 
 ONE IMPLEMENTATION, TWO DOORS. The same person is managed from inside the
 workspace they are a member of, and from the organisation screen that lists
-every workspace the organisation holds. Those are two questions -- "who is in
-here" and "who is in each of these" -- but one answer, and writing it twice is
-how the two come to disagree about what an Owner is or which guard applies.
+every workspace the organisation holds. Every function here takes the
+workspace explicitly, because the organisation door operates on a workspace the
+caller is not currently in.
 
-Every function here takes the workspace explicitly rather than reading it off
-the request context, because the organisation door is precisely the one that
-operates on a workspace the caller is not currently in.
+ACTIONS, NOT ROLES. A seat stores the complete map of module actions the person
+holds. A template (the old role presets) may be named to fill that map in one
+step, but only the map is stored and only the map is enforced.
+
+THREE RULES keep this from being an escalation path:
+
+* nobody edits their own seat (`SELF_GRANT`);
+* nobody grants a module action they do not hold in that workspace
+  (`GRANT_EXCEEDS_OWN`);
+* somebody always keeps `members: edit` (`LAST_MEMBER_ADMIN`).
 """
 
 from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.context import RequestContext
-from app.core.errors import ValidationError
+from app.core.errors import ForbiddenError, ValidationError
 from app.core.permissions import (
-    ASSIGNABLE_ROLES, Action, Module, Role, ValidationErrorLike, effective,
-    level_of, parse_overrides, serialise,
+    TEMPLATES, Action, Module, Role, ValidationErrorLike, exceeding, full_workspace,
+    is_workspace_admin, level_of, parse_overrides, serialise, template, workspace_actions,
 )
 from app.core.security import hash_password, password_problems
+from app.models.access import ResourceGrant
 from app.models.identity import Membership, User
 from app.schemas.domain import MemberInvite, MemberRoleUpdate, MemberView
 from app.services import audit
 
 
-def parse_assignable_role(raw: str) -> Role:
+def parse_template(raw: str) -> Role:
     try:
         role = Role(raw)
     except ValueError:
-        raise ValidationError(
-            f"{raw} is not a role this workspace can hand out.",
-            code="ROLE_UNKNOWN",
-        ) from None
-    if role not in ASSIGNABLE_ROLES:
-        raise ValidationError(
-            f"{role.value} is not a role this workspace can hand out.",
-            code="ROLE_NOT_ASSIGNABLE",
-        )
+        raise ValidationError(f"{raw} is not a permission template.",
+                              code="TEMPLATE_UNKNOWN") from None
+    if role not in TEMPLATES:
+        raise ValidationError(f"{role.value} is not a permission template.",
+                              code="TEMPLATE_UNKNOWN")
     return role
 
 
-def validated_overrides(raw: dict | None) -> dict | None:
-    if raw is None:
-        return None
+def complete_map(raw: dict | None) -> dict[str, list[str]]:
+    """Validate a submitted map and store every module, absent ones as []."""
     try:
-        return parse_overrides(raw)
+        parsed = parse_overrides(raw or {})
     except ValidationErrorLike as exc:
         raise ValidationError(exc.message, code=exc.code) from None
+    return {m.value: parsed.get(m.value, []) for m in Module}
+
+
+def seat_map(template_name: str | None, permissions: dict | None) -> dict[str, list[str]]:
+    """What a seat should store: the explicit map if sent, else the template."""
+    if permissions is not None:
+        return complete_map(permissions)
+    if template_name:
+        return template(parse_template(template_name))
+    raise ValidationError("Send the permissions, or a template to start from.",
+                          code="NOTHING_TO_CHANGE")
+
+
+async def authority_in(
+    session: AsyncSession, ctx: RequestContext, workspace_id: uuid.UUID,
+) -> dict[Module, set[Action]]:
+    """What the caller may do in `workspace_id`, which need not be the
+    workspace of the current request (the organisation door)."""
+    if ctx.is_platform_admin or Action.ACCESS_ALL_WORKSPACES in ctx.org_actions:
+        return full_workspace()
+    if workspace_id == ctx.workspace_id:
+        return ctx.permissions
+    stored = await session.scalar(
+        select(Membership.permissions).where(
+            Membership.workspace_id == workspace_id, Membership.user_id == ctx.user_id)
+    )
+    return workspace_actions(stored)
+
+
+async def assert_may_grant(
+    session: AsyncSession, ctx: RequestContext, workspace_id: uuid.UUID,
+    target_user_id: uuid.UUID | None, wanted: dict[str, list[str]],
+) -> None:
+    if ctx.user_id is not None and target_user_id == ctx.user_id:
+        raise ForbiddenError("You cannot change your own permissions.", code="SELF_GRANT")
+    mine = await authority_in(session, ctx, workspace_id)
+    over = exceeding(mine, workspace_actions(wanted))
+    if over:
+        raise ForbiddenError(
+            "You cannot grant permissions you do not hold yourself.",
+            code="GRANT_EXCEEDS_OWN", details={"actions": over})
 
 
 def view(membership: Membership, user: User) -> MemberView:
-    """One row of a members list, with permissions already resolved.
-
-    Resolved here rather than sent as "role plus a patch" so the editor and the
-    gate cannot disagree about what a preset means -- and so the browser never
-    needs its own copy of the preset table.
-    """
-    perms = effective(membership.role, membership.permissions)
+    """One row of a members list, with the stored actions resolved."""
+    perms = workspace_actions(membership.permissions)
     return MemberView(
         id=membership.id, user_id=user.id, email=user.email,
-        full_name=user.full_name, role=membership.role.value,
+        full_name=user.full_name,
         created_at=membership.created_at,
         permissions=serialise(perms),
         levels={m.value: level_of(m, perms.get(m, set())) for m in Module},
-        customised=bool(membership.permissions),
         auth_provider=user.auth_provider,
     )
-
-
-async def assert_not_last_owner(
-    session: AsyncSession, workspace_id: uuid.UUID, membership_id: uuid.UUID,
-) -> None:
-    """Refuse to leave a workspace with nobody who can administer it.
-
-    Demoting or removing the last OWNER is not recoverable from inside the
-    product: members, settings and the role picker itself all sit behind
-    permissions only an OWNER holds, so the workspace becomes a room whose door
-    locks from the outside.
-    """
-    remaining = await session.scalar(
-        select(func.count()).select_from(Membership).where(
-            Membership.workspace_id == workspace_id,
-            Membership.role == Role.OWNER,
-            Membership.id != membership_id,
-        )
-    )
-    if not remaining:
-        raise ValidationError(
-            "A workspace has to keep at least one Owner. Name another one first.",
-            code="LAST_OWNER",
-        )
 
 
 async def assert_someone_can_administer(
@@ -106,31 +120,20 @@ async def assert_someone_can_administer(
 ) -> None:
     """Refuse a change that leaves nobody able to manage members.
 
-    Counting Owners was enough while a role *was* the permission set. It is not
-    any more: an Owner whose stored map revokes `members` is an Owner in name
-    over a workspace whose door has locked from the outside -- the role picker,
-    the invite form and this endpoint all sit behind the permission that was
-    just removed.
-
-    Platform administrators are not counted. They can always get in, and
-    counting them would let a workspace be left with no administrator of its
-    own on the grounds that somebody at the vendor could fix it.
+    Platform administrators and organisation-wide administrators are not
+    counted: a workspace keeps an administrator of its own.
     """
     rows = (await session.scalars(
         select(Membership).where(Membership.workspace_id == workspace_id)
     )).all()
     for membership in rows:
-        # A membership being deleted is gone, not merely changed. Counting it
-        # as still present would let the last administrator remove themselves
-        # -- the exact door this guard exists to keep open.
         if removing is not None and membership.id == removing:
             continue
-        overrides = (
+        stored = (
             prospective if changing is not None and membership.id == changing
             else membership.permissions
         )
-        perms = effective(membership.role, overrides)
-        if Action.EDIT in perms.get(Module.MEMBERS, set()):
+        if is_workspace_admin(workspace_actions(stored)):
             return
     raise ValidationError(
         "Somebody in this workspace has to keep permission to manage members. "
@@ -147,8 +150,7 @@ async def ensure_user(
     Whether a password is wanted at all depends on whether an account is being
     created. Adding a colleague who already works here to a second workspace
     used to demand one anyway -- which was then thrown away, because their real
-    credential already exists. Asking for a secret in order to ignore it
-    teaches people that the field does not matter.
+    credential already exists.
     """
     email = email.strip().lower()
     user = await session.scalar(select(User).where(User.email == email))
@@ -156,16 +158,11 @@ async def ensure_user(
         return user
 
     if password is None and not settings.google_login_ready:
-        # An account with no password and no Google is an account nobody can
-        # sign in to. Refusing here is kinder than creating it and leaving an
-        # administrator to work out why the person they invited cannot get in.
         raise ValidationError(
             "Set a password for this account, or configure Google sign-in first.",
             code="NO_SIGN_IN_METHOD",
         )
     if password is not None:
-        # The same policy the account holder will face when they change it, and
-        # the same one bootstrap enforces.
         problems = password_problems(password)
         if problems:
             raise ValidationError(" ".join(problems), code="PASSWORD_REQUIREMENTS_UNMET")
@@ -174,10 +171,7 @@ async def ensure_user(
         email=email, full_name=full_name.strip() or email.split("@")[0],
         password_hash=hash_password(password) if password else None,
         auth_provider="password" if password else "google",
-        # Whoever typed this password is not the person who will use the
-        # account. It is a handover secret, not a credential, and it stops
-        # working the moment it is used. Nothing to hand over when they sign in
-        # with Google.
+        # A handover secret, not a credential: it stops working once used.
         password_change_required=bool(password),
     )
     session.add(user)
@@ -187,7 +181,7 @@ async def ensure_user(
 
 async def grant_seat(
     session: AsyncSession, ctx: RequestContext, workspace_id: uuid.UUID,
-    user: User, role: Role, overrides: dict | None = None,
+    user: User, permissions: dict[str, list[str]],
 ) -> Membership:
     """A seat in one workspace for an account that already exists."""
     existing = await session.scalar(
@@ -200,18 +194,17 @@ async def grant_seat(
             "That person is already a member of the workspace.",
             code="ALREADY_WORKSPACE_MEMBER",
         )
+    await assert_may_grant(session, ctx, workspace_id, user.id, permissions)
 
-    membership = Membership(
-        workspace_id=workspace_id, user_id=user.id, role=role, permissions=overrides,
-    )
+    membership = Membership(workspace_id=workspace_id, user_id=user.id,
+                            permissions=permissions)
     session.add(membership)
     await session.flush()
     await audit.record(
         session, ctx, "member.invited", resource_type="MEMBER",
         resource_id=user.id, resource_name=user.email,
         workspace_id=workspace_id,
-        after={"role": role.value,
-               "permissions": serialise(effective(role, overrides))},
+        after={"permissions": permissions},
     )
     return membership
 
@@ -220,18 +213,13 @@ async def invite(
     session: AsyncSession, ctx: RequestContext, workspace_id: uuid.UUID,
     payload: MemberInvite,
 ) -> tuple[Membership, User]:
-    """Put somebody in a workspace, creating the account if it is new.
-
-    The one-workspace spelling of the two calls above, kept because that is
-    what a workspace's own members screen asks for.
-    """
-    role = parse_assignable_role(payload.role)
-    overrides = validated_overrides(payload.permissions)
+    """Put somebody in a workspace, creating the account if it is new."""
+    permissions = seat_map(payload.template, payload.permissions)
     user = await ensure_user(
         session, email=payload.email, full_name=payload.full_name,
         password=payload.password,
     )
-    membership = await grant_seat(session, ctx, workspace_id, user, role, overrides)
+    membership = await grant_seat(session, ctx, workspace_id, user, permissions)
     return membership, user
 
 
@@ -239,54 +227,44 @@ async def update(
     session: AsyncSession, ctx: RequestContext, workspace_id: uuid.UUID,
     membership: Membership, payload: MemberRoleUpdate,
 ) -> tuple[Membership, User | None]:
-    """Change a role, a permission map, or both."""
-    if payload.role is None and payload.permissions is None:
-        raise ValidationError(
-            "Send a role, a permission map, or both.", code="NOTHING_TO_CHANGE",
-        )
-
-    role = parse_assignable_role(payload.role) if payload.role else membership.role
-    # Picking a role from the dropdown and sending nothing else means "this
-    # preset, as written" -- so the departures from the old preset are cleared
-    # rather than silently re-applied on top of a role that never had them.
-    overrides = (
-        validated_overrides(payload.permissions)
-        if payload.permissions is not None
-        else (None if payload.role else membership.permissions)
-    )
-
-    if membership.role is Role.OWNER and role is not Role.OWNER:
-        await assert_not_last_owner(session, workspace_id, membership.id)
+    """Replace a seat's actions -- explicitly, or from a template."""
+    after = seat_map(payload.template, payload.permissions)
+    await assert_may_grant(session, ctx, workspace_id, membership.user_id, after)
     await assert_someone_can_administer(
-        session, workspace_id, changing=membership.id, prospective=overrides,
+        session, workspace_id, changing=membership.id, prospective=after,
     )
 
-    before_role = membership.role.value
-    before_perms = serialise(effective(membership.role, membership.permissions))
-    membership.role = role
-    membership.permissions = overrides
-    after_perms = serialise(effective(role, overrides))
+    before = serialise(workspace_actions(membership.permissions))
+    membership.permissions = after
 
     user = await session.get(User, membership.user_id)
-    # The diff, not just the new state. "Who granted this, and what did they
-    # change it from" is the question an investigation actually asks, and the
-    # most security-relevant action in the product used to record only half of
-    # the answer.
+    # The diff, not just the new state: "who granted this, and what did they
+    # change it from" is what an investigation asks.
     moved = {
-        module: {"from": before_perms.get(module, []), "to": after_perms.get(module, [])}
-        for module in set(before_perms) | set(after_perms)
-        if before_perms.get(module, []) != after_perms.get(module, [])
+        module: {"from": before.get(module, []), "to": after.get(module, [])}
+        for module in set(before) | set(after)
+        if before.get(module, []) != after.get(module, [])
     }
     await audit.record(
         session, ctx, "member.permissions.changed", resource_type="MEMBER",
         resource_id=membership.user_id,
         resource_name=user.email if user else None,
         workspace_id=workspace_id,
-        before={"role": before_role, "permissions": before_perms},
-        after={"role": role.value, "permissions": after_perms, "changed": moved,
-               "self_change": str(ctx.user_id) == str(membership.user_id)},
+        before={"permissions": before},
+        after={"permissions": after, "changed": moved},
     )
     return membership, user
+
+
+async def revoke_resource_grants(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID,
+) -> None:
+    """A person leaving a workspace takes no per-resource access with them."""
+    await session.execute(delete(ResourceGrant).where(
+        ResourceGrant.workspace_id == workspace_id,
+        ResourceGrant.principal_type == "user",
+        ResourceGrant.principal_id == user_id,
+    ))
 
 
 async def remove(
@@ -298,14 +276,11 @@ async def remove(
             "You cannot remove yourself from the workspace.",
             code="CANNOT_REMOVE_SELF",
         )
-    if membership.role is Role.OWNER:
-        await assert_not_last_owner(session, workspace_id, membership.id)
-    # The same question the permission editor is held to. Removing the only
-    # person who can manage members locks the door just as thoroughly as
-    # revoking the permission, and only one of the two used to be guarded.
     await assert_someone_can_administer(session, workspace_id, removing=membership.id)
+    await revoke_resource_grants(session, workspace_id, membership.user_id)
     await audit.record(
         session, ctx, "member.removed", resource_type="MEMBER",
         resource_id=membership.user_id, workspace_id=workspace_id,
+        before={"permissions": serialise(workspace_actions(membership.permissions))},
     )
     await session.delete(membership)

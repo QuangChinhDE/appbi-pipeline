@@ -22,10 +22,20 @@ import { useI18n } from '@/providers/LanguageProvider';
 import { Button } from '@/components/ui/Button';
 import { Input, Label, Select } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
+import { OrgActionsEditor, SeatSummary } from '@/components/settings/AccessParts';
+import { useCurrentUser } from '@/hooks/use-current-user';
 import type { PersonAcrossWorkspaces, WorkspaceSummary } from '@/lib/types';
 
-const ROLE_IDS = ['OWNER', 'DATA_ADMIN', 'CONNECTOR_DEV', 'OPERATOR', 'ANALYST', 'AUDITOR'];
-const ORG_ROLE_IDS = ['ORG_OWNER', 'ORG_ADMIN', 'ORG_MEMBER'];
+/** Literal keys for the "start from" template picker. A template only fills
+ *  the seat once; the person page is where its checkboxes are tuned. */
+const TEMPLATE_KEYS: Record<string, string> = {
+  ANALYST: 'template.ANALYST',
+  OPERATOR: 'template.OPERATOR',
+  DATA_ADMIN: 'template.DATA_ADMIN',
+  CONNECTOR_DEV: 'template.CONNECTOR_DEV',
+  AUDITOR: 'template.AUDITOR',
+  OWNER: 'template.OWNER',
+};
 
 export function AddPersonDialog({
   open, onClose, workspaces, people, googleAvailable,
@@ -39,15 +49,22 @@ export function AddPersonDialog({
 }) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
+  const { data: me } = useCurrentUser();
+  const catalog = useQuery({
+    queryKey: ['permission-catalog'],
+    queryFn: organizationApi.permissionCatalog,
+    staleTime: 10 * 60 * 1000,
+    enabled: open,
+  });
 
   const [form, setForm] = React.useState({
-    email: '', full_name: '', password: '', org_role: 'ORG_MEMBER',
+    email: '', full_name: '', password: '', org_actions: ['view'] as string[],
   });
   const [likeUser, setLikeUser] = React.useState('');
   const [seats, setSeats] = React.useState<Record<string, string>>({});
 
   const reset = () => {
-    setForm({ email: '', full_name: '', password: '', org_role: 'ORG_MEMBER' });
+    setForm({ email: '', full_name: '', password: '', org_actions: ['view'] });
     setLikeUser('');
     setSeats({});
   };
@@ -57,9 +74,9 @@ export function AddPersonDialog({
       email: form.email.trim(),
       full_name: form.full_name.trim(),
       password: form.password.trim() || undefined,
-      org_role: form.org_role,
+      org_actions: form.org_actions,
       like_user_id: likeUser || undefined,
-      seats: Object.entries(seats).map(([workspace_id, role]) => ({ workspace_id, role })),
+      seats: Object.entries(seats).map(([workspace_id, template]) => ({ workspace_id, template })),
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['org-people'] });
@@ -115,15 +132,6 @@ export function AddPersonDialog({
                    onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
           </div>
           <div>
-            <Label htmlFor="ap-orgrole">{t('admin.colOrgRole')}</Label>
-            <Select id="ap-orgrole" value={form.org_role}
-                    onChange={(e) => setForm({ ...form, org_role: e.target.value })}>
-              {ORG_ROLE_IDS.map((id) => (
-                <option key={id} value={id}>{t(`orgRole.${id}`)}</option>
-              ))}
-            </Select>
-          </div>
-          <div>
             <Label htmlFor="ap-pw" required={!googleAvailable}
                    hint={googleAvailable
                      ? t('settings.invitePasswordOptional')
@@ -133,6 +141,18 @@ export function AddPersonDialog({
             <Input id="ap-pw" type="password" value={form.password}
                    onChange={(e) => setForm({ ...form, password: e.target.value })} />
           </div>
+        </div>
+
+        <div>
+          <p className="mb-1.5 text-caption font-emphasis text-text-secondary">
+            {t('access.scope.org')}
+          </p>
+          <OrgActionsEditor
+            actions={catalog.data?.org_actions ?? ['view']}
+            value={form.org_actions}
+            mine={new Set(me?.organization_permissions ?? [])}
+            onChange={(next) => setForm({ ...form, org_actions: next })}
+          />
         </div>
 
         <div className="rounded-lg border border-[rgb(var(--border-line))] bg-surface-2 p-3">
@@ -163,8 +183,8 @@ export function AddPersonDialog({
                 return (
                   <li key={seat.workspace_id} className="text-caption text-text-secondary">
                     {workspace?.name ?? seat.workspace_id}
-                    {' · '}
-                    <span className="text-text-tertiary">{t(`role.${seat.role}`)}</span>
+                    <SeatSummary map={seat.permissions}
+                                 total={catalog.data?.modules.length ?? 10} />
                   </li>
                 );
               })}
@@ -177,6 +197,7 @@ export function AddPersonDialog({
             <p className="mb-1.5 text-caption font-emphasis text-text-secondary">
               {t('admin.whichWorkspaces')}
             </p>
+            <p className="mb-1.5 text-tiny text-text-tertiary">{t('template.addHint')}</p>
             <div className="overflow-hidden rounded-lg border border-[rgb(var(--border-line))]">
               <ul className="divide-y divide-[rgb(var(--border-line))]">
                 {workspaces.map((workspace) => {
@@ -209,7 +230,7 @@ export function AddPersonDialog({
                         className="w-44"
                         value={seats[workspace.id] ?? ''}
                         disabled={!granted}
-                        aria-label={t('admin.seatFor', {
+                        aria-label={t('template.fillFrom') + ' — ' + t('admin.seatFor', {
                           name: form.full_name || t('admin.addPerson'),
                           workspace: workspace.name,
                         })}
@@ -217,8 +238,8 @@ export function AddPersonDialog({
                           setSeats({ ...seats, [workspace.id]: event.target.value })}
                       >
                         {!granted && <option value="">{t('admin.noSeat')}</option>}
-                        {ROLE_IDS.map((id) => (
-                          <option key={id} value={id}>{t(`role.${id}`)}</option>
+                        {Object.entries(TEMPLATE_KEYS).map(([id, key]) => (
+                          <option key={id} value={id}>{t(key)}</option>
                         ))}
                       </Select>
                     </li>

@@ -19,10 +19,14 @@ from app.models.enums import (
 )
 from app.models.integration import Destination, Pipeline, Source
 from app.models.run import PipelineRun
-from app.services import pipelines as pipeline_service, scheduling
+from app.services import pipelines as pipeline_service, resource_access, scheduling
 
 
-async def kpis(session: AsyncSession, workspace_id: uuid.UUID) -> dict[str, Any]:
+async def kpis(session: AsyncSession, workspace_id: uuid.UUID,
+               hidden: dict[str, set] | None = None) -> dict[str, Any]:
+    hidden = hidden or {}
+    hp, hs, hd = (hidden.get("PIPELINE", set()), hidden.get("SOURCE", set()),
+                  hidden.get("DESTINATION", set()))
     now = utcnow()
     day_ago = now - timedelta(hours=24)
     week_ago = now - timedelta(days=7)
@@ -32,20 +36,20 @@ async def kpis(session: AsyncSession, workspace_id: uuid.UUID) -> dict[str, Any]
 
     active_pipelines = await count(
         select(Pipeline.id).where(
-            Pipeline.workspace_id == workspace_id,
+            Pipeline.workspace_id == workspace_id, resource_access.excluding(Pipeline.id, hp),
             Pipeline.status == PipelineStatus.ACTIVE,
             Pipeline.deleted_at.is_(None),
         )
     )
     running_now = await count(
         select(PipelineRun.id).where(
-            PipelineRun.workspace_id == workspace_id,
+            PipelineRun.workspace_id == workspace_id, resource_access.excluding(PipelineRun.pipeline_id, hp),
             PipelineRun.status.in_(list(ACTIVE_RUN_STATUSES)),
         )
     )
     failed_24h = await count(
         select(PipelineRun.id).where(
-            PipelineRun.workspace_id == workspace_id,
+            PipelineRun.workspace_id == workspace_id, resource_access.excluding(PipelineRun.pipeline_id, hp),
             PipelineRun.created_at >= day_ago,
             PipelineRun.status.in_([RunStatus.FAILED, RunStatus.FAILED_TO_START,
                                     RunStatus.TIMED_OUT]),
@@ -53,7 +57,7 @@ async def kpis(session: AsyncSession, workspace_id: uuid.UUID) -> dict[str, Any]
     )
     week_runs = list((await session.scalars(
         select(PipelineRun).where(
-            PipelineRun.workspace_id == workspace_id,
+            PipelineRun.workspace_id == workspace_id, resource_access.excluding(PipelineRun.pipeline_id, hp),
             PipelineRun.created_at >= week_ago,
         )
     )).all())
@@ -68,22 +72,22 @@ async def kpis(session: AsyncSession, workspace_id: uuid.UUID) -> dict[str, Any]
 
     sources_attention = await count(
         select(Source.id).where(
-            Source.workspace_id == workspace_id, Source.deleted_at.is_(None),
+            Source.workspace_id == workspace_id, resource_access.excluding(Source.id, hs), Source.deleted_at.is_(None),
             Source.health_status == HealthLevel.ERROR,
         )
     )
     destinations_attention = await count(
         select(Destination.id).where(
-            Destination.workspace_id == workspace_id, Destination.deleted_at.is_(None),
+            Destination.workspace_id == workspace_id, resource_access.excluding(Destination.id, hd), Destination.deleted_at.is_(None),
             Destination.health_status == HealthLevel.ERROR,
         )
     )
     total_sources = await count(
-        select(Source.id).where(Source.workspace_id == workspace_id, Source.deleted_at.is_(None))
+        select(Source.id).where(Source.workspace_id == workspace_id, resource_access.excluding(Source.id, hs), Source.deleted_at.is_(None))
     )
     total_destinations = await count(
         select(Destination.id).where(
-            Destination.workspace_id == workspace_id, Destination.deleted_at.is_(None)
+            Destination.workspace_id == workspace_id, resource_access.excluding(Destination.id, hd), Destination.deleted_at.is_(None)
         )
     )
     return {
@@ -100,11 +104,13 @@ async def kpis(session: AsyncSession, workspace_id: uuid.UUID) -> dict[str, Any]
 
 
 async def recent_runs(
-    session: AsyncSession, workspace_id: uuid.UUID, *, statuses: list[RunStatus], limit: int = 5
+    session: AsyncSession, workspace_id: uuid.UUID, *, statuses: list[RunStatus], limit: int = 5,
+    hidden: set | None = None,
 ) -> list[PipelineRun]:
     return list((await session.scalars(
         select(PipelineRun)
-        .where(PipelineRun.workspace_id == workspace_id, PipelineRun.status.in_(statuses))
+        .where(PipelineRun.workspace_id == workspace_id, PipelineRun.status.in_(statuses),
+               resource_access.excluding(PipelineRun.pipeline_id, hidden or set()))
         .order_by(PipelineRun.created_at.desc())
         .limit(limit)
     )).all())
@@ -144,9 +150,14 @@ async def monitoring_rows(
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     rows = list((await session.scalars(
         select(Pipeline).where(
-            Pipeline.workspace_id == ctx.workspace_id, Pipeline.deleted_at.is_(None)
+            Pipeline.workspace_id == ctx.workspace_id, Pipeline.deleted_at.is_(None),
+            resource_access.visible(ctx, pipeline_service.PIPELINE_KIND),
         ).order_by(Pipeline.name)
     )).all())
+    held = await resource_access.actions_map(
+        session, ctx, pipeline_service.PIPELINE_KIND, rows)
+    for row in rows:
+        row.my_actions = held.get(row.id, set())
     health_map = await pipeline_service.health_for(session, ctx.workspace_id, rows)
 
     now = utcnow()

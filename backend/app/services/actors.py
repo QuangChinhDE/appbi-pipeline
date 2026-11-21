@@ -26,7 +26,7 @@ from app.core.config import settings
 from app.core.context import RequestContext
 from app.core.db import utcnow
 from app.core.errors import (
-    AppError, ErrorCategory, NotFoundError, ResourceInUseError, ResourceModifiedError,
+    AppError, ErrorCategory, ForbiddenError, NotFoundError, ResourceInUseError, ResourceModifiedError,
     ValidationError, error_from_matrix,
 )
 from app.core.logging import log_event
@@ -115,8 +115,20 @@ DESTINATION = ActorKind("DESTINATION", Destination, Module.DESTINATIONS, Connect
 
 # ── reads ──────────────────────────────────────────────────────────────────
 
-async def get(session: AsyncSession, ctx: RequestContext, kind: ActorKind, actor_id: uuid.UUID):
-    """Always scoped by workspace; a cross-tenant id is a 404, not a 403."""
+def _rkind(kind: ActorKind):
+    from app.services import resource_access
+    return resource_access.KINDS[kind.side]
+
+
+async def get(session: AsyncSession, ctx: RequestContext, kind: ActorKind, actor_id: uuid.UUID,
+              *, enforce: bool = True):
+    """Always scoped by workspace; a cross-tenant id is a 404, not a 403.
+
+    `enforce` also hides a restricted row the caller holds no grant on, the
+    same 404. Pass False only for a lookup made on behalf of something the
+    caller already may act on -- the source of a pipeline they hold a grant
+    on -- where the row is used, never returned.
+    """
     row = await session.scalar(
         select(kind.model).where(
             kind.model.id == actor_id,
@@ -129,7 +141,43 @@ async def get(session: AsyncSession, ctx: RequestContext, kind: ActorKind, actor
             "No connection like that in this workspace.",
             code="ACTOR_NOT_IN_WORKSPACE",
         )
+    if enforce:
+        from app.services import resource_access
+
+        held = await resource_access.actions_on(session, ctx, _rkind(kind), row)
+        if Action.VIEW not in held:
+            raise NotFoundError(
+                "No connection like that in this workspace.",
+                code="ACTOR_NOT_IN_WORKSPACE",
+            )
+        row.my_actions = held
     return row
+
+
+async def _hidden_pipelines(session: AsyncSession, ctx: RequestContext) -> set[uuid.UUID]:
+    from app.services import resource_access
+
+    return await resource_access.hidden_ids(session, ctx, resource_access.KINDS["PIPELINE"])
+
+
+def _pipeline_constraint(pipeline, hidden: set[uuid.UUID]) -> dict:
+    """A dependent pipeline as a 409 names it -- or doesn't, when the caller
+    may not know it exists."""
+    if pipeline.id in hidden:
+        return {"type": "PIPELINE", "id": None, "name": "Restricted pipeline"}
+    return {"type": "PIPELINE", "id": str(pipeline.id), "name": pipeline.name}
+
+
+def _require_on(ctx: RequestContext, kind: ActorKind, actor, action: Action) -> None:
+    # Fail closed: a row that did not come through `get(enforce=True)` has
+    # no resolved actions, and "unknown" must never read as "allowed".
+    held = getattr(actor, "my_actions", None)
+    if held is None or action not in held:
+        raise ForbiddenError(
+            f"This account does not carry {action.value} on this {kind.side.lower()}.",
+            code="RESOURCE_ACTION_DENIED",
+            details={"resource_type": kind.side, "action": action.value},
+        )
 
 
 async def list_actors(
@@ -145,9 +193,12 @@ async def list_actors(
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[Any], int, dict[str, int]]:
+    from app.services import resource_access
+
     base = select(kind.model).where(
         kind.model.workspace_id == ctx.workspace_id,
         kind.model.deleted_at.is_(None),
+        resource_access.visible(ctx, _rkind(kind)),
     )
     if query:
         needle = f"%{query.lower()}%"
@@ -163,7 +214,8 @@ async def list_actors(
         base = base.where(kind.model.status == as_enum(status, ResourceStatus, field="status"))
 
     rows = list((await session.scalars(base.order_by(kind.model.updated_at.desc()))).all())
-    usage_map = await pipeline_usage(session, ctx.workspace_id, kind)
+    usage_map = await pipeline_usage(session, ctx.workspace_id, kind,
+                                     await _hidden_pipelines(session, ctx))
     if usage == "used":
         rows = [r for r in rows if usage_map.get(r.id)]
     elif usage == "unused":
@@ -176,16 +228,25 @@ async def list_actors(
         "warning": sum(1 for r in rows if r.health_status is HealthLevel.WARNING),
         "not_tested": sum(1 for r in rows if r.last_test_result is TestResult.NOT_TESTED),
     }
-    return rows[offset: offset + limit], len(rows), summary
+    page = rows[offset: offset + limit]
+    held = await resource_access.actions_map(session, ctx, _rkind(kind), page)
+    for row in page:
+        row.my_actions = held.get(row.id, set())
+    return page, len(rows), summary
 
 
 async def pipeline_usage(
-    session: AsyncSession, workspace_id: uuid.UUID, kind: ActorKind
+    session: AsyncSession, workspace_id: uuid.UUID, kind: ActorKind,
+    hidden: set[uuid.UUID] | None = None,
 ) -> dict[uuid.UUID, int]:
+    """Pipelines using each connection, counting only those the caller may see."""
+    from app.services import resource_access
+
     column = Pipeline.source_id if kind.side == "SOURCE" else Pipeline.destination_id
     rows = await session.execute(
         select(column, func.count(Pipeline.id))
-        .where(Pipeline.workspace_id == workspace_id, Pipeline.deleted_at.is_(None))
+        .where(Pipeline.workspace_id == workspace_id, Pipeline.deleted_at.is_(None),
+               resource_access.excluding(Pipeline.id, hidden or set()))
         .group_by(column)
     )
     return {actor_id: count for actor_id, count in rows.all()}
@@ -408,6 +469,7 @@ async def duplicate(
     from app.schemas.domain import ActorCreate
 
     original = await get(session, ctx, kind, actor_id)
+    _require_on(ctx, kind, original, Action.MANAGE_CREDENTIALS)
     secrets = (
         await secret_store.read(session, original.secret_ref)
         if original.secret_ref else {}
@@ -571,6 +633,9 @@ async def update(session: AsyncSession, ctx: RequestContext, kind: ActorKind,
     if getattr(payload, "credentials", None):
         ctx.require(kind.module, Action.MANAGE_CREDENTIALS)
     actor = await get(session, ctx, kind, actor_id)
+    _require_on(ctx, kind, actor, Action.EDIT)
+    if getattr(payload, "credentials", None):
+        _require_on(ctx, kind, actor, Action.MANAGE_CREDENTIALS)
     if payload.version is not None and payload.version != actor.version:
         raise ResourceModifiedError()
 
@@ -758,6 +823,7 @@ async def test_existing(session: AsyncSession, ctx: RequestContext, kind: ActorK
                         actor_id: uuid.UUID) -> tuple[Any, ConnectionCheckResult]:
     ctx.require(kind.module, Action.OPERATE)
     actor = await get(session, ctx, kind, actor_id)
+    _require_on(ctx, kind, actor, Action.OPERATE)
     connector = await catalog.get_connector(session, actor.connector_key)
     configuration = catalog.apply_spec_defaults(
         connector.spec_schema, await resolve_configuration(session, actor)
@@ -778,6 +844,7 @@ async def set_enabled(session: AsyncSession, ctx: RequestContext, kind: ActorKin
                       actor_id: uuid.UUID, enabled: bool) -> Any:
     ctx.require(kind.module, Action.EDIT)
     actor = await get(session, ctx, kind, actor_id)
+    _require_on(ctx, kind, actor, Action.EDIT)
     if not enabled:
         transform_dependents = (
             await dependent_transforms(session, ctx.workspace_id, actor_id)
@@ -795,11 +862,12 @@ async def set_enabled(session: AsyncSession, ctx: RequestContext, kind: ActorKin
         active = [p for p in await dependent_pipelines(session, ctx.workspace_id, kind, actor_id)
                   if p.status is PipelineStatus.ACTIVE]
         if active:
+            hidden = await _hidden_pipelines(session, ctx)
             raise ResourceInUseError(
                 f"The connection is used by {len(active)} enabled pipelines.",
                 code="ACTOR_IN_USE_ENABLED",
                 details={"count": len(active)},
-                constraints=[{"type": "PIPELINE", "id": str(p.id), "name": p.name} for p in active],
+                constraints=[_pipeline_constraint(p, hidden) for p in active],
             )
     actor.status = ResourceStatus.ACTIVE if enabled else ResourceStatus.DISABLED
     actor.updated_by = ctx.user_id
@@ -817,7 +885,10 @@ async def delete(session: AsyncSession, ctx: RequestContext, kind: ActorKind,
     exact list the FE's DeleteConstraintModal renders."""
     ctx.require(kind.module, Action.DELETE)
     actor = await get(session, ctx, kind, actor_id)
+    _require_on(ctx, kind, actor, Action.DELETE)
     dependents = await dependent_pipelines(session, ctx.workspace_id, kind, actor_id)
+    from app.services import resource_access
+    hidden = await resource_access.hidden_ids(session, ctx, resource_access.KINDS["PIPELINE"])
     transform_dependents = (
         await dependent_transforms(session, ctx.workspace_id, actor_id)
         if kind.side == "DESTINATION" else []
@@ -828,10 +899,7 @@ async def delete(session: AsyncSession, ctx: RequestContext, kind: ActorKind,
             constraints=[
                 {"type": "TRANSFORM", "id": str(item.id), "name": item.name}
                 for item in transform_dependents
-            ] + [
-                {"type": "PIPELINE", "id": str(item.id), "name": item.name}
-                for item in dependents
-            ],
+            ] + [_pipeline_constraint(item, hidden) for item in dependents],
             code="DESTINATION_USED_BY_TRANSFORM",
         )
     if dependents and not force:
@@ -843,13 +911,26 @@ async def delete(session: AsyncSession, ctx: RequestContext, kind: ActorKind,
                 "name": "Source" if kind.side == "SOURCE" else "Destination",
                 "count": len(dependents),
             },
-            constraints=[{"type": "PIPELINE", "id": str(p.id), "name": p.name} for p in dependents],
+            constraints=[_pipeline_constraint(p, hidden) for p in dependents],
         )
     if dependents and force and not ctx.can(Module.PIPELINES, Action.DELETE):
         raise ResourceInUseError(
             "Force-deleting needs the permission to delete pipelines.",
             code="ACTOR_FORCE_DELETE_DENIED",
         )
+    if dependents and force:
+        # Force-deleting takes every dependent pipeline with it, so it needs
+        # `delete` on each one -- a restricted pipeline the caller cannot see,
+        # or holds no delete on, must not be destroyed through its source.
+        held = await resource_access.actions_map(
+            session, ctx, resource_access.KINDS["PIPELINE"], dependents)
+        if any(Action.DELETE not in held.get(p.id, set()) for p in dependents):
+            raise ResourceInUseError(
+                "Some pipelines using this connection are not yours to delete.",
+                code="ACTOR_FORCE_DELETE_DENIED",
+                constraints=[_pipeline_constraint(p, hidden) for p in dependents
+                             if Action.DELETE not in held.get(p.id, set())],
+            )
 
     actor.status = ResourceStatus.DELETE_PENDING
     await session.flush()
@@ -894,21 +975,30 @@ async def last_discovery(session: AsyncSession, source_id: uuid.UUID) -> datetim
 def available_actions(ctx: RequestContext, kind: ActorKind, actor) -> list[str]:
     """Backend-computed action list (section 76) so the FE never re-derives it."""
     actions: list[str] = []
-    if ctx.can(kind.module, Action.OPERATE):
+    held = getattr(actor, "my_actions", None)
+    if held is None:
+        held = set(ctx.permissions.get(kind.module, set()))
+
+    def can(action: Action) -> bool:
+        return action in held
+
+    if can(Action.OPERATE):
         actions.append("TEST")
-    if ctx.can(kind.module, Action.EDIT):
+    if can(Action.EDIT):
         actions.append("EDIT")
         actions.append("DISABLE" if actor.status is ResourceStatus.ACTIVE else "ENABLE")
-    if ctx.can(kind.module, Action.MANAGE_CREDENTIALS):
+    if can(Action.MANAGE_CREDENTIALS):
         actions.append("UPDATE_CREDENTIALS")
         # Copying carries the credentials across, so it takes the same
         # authority as changing them -- not merely the right to create.
         if ctx.can(kind.module, Action.CREATE):
             actions.append("DUPLICATE")
-    if ctx.can(kind.module, Action.DELETE):
+    if can(Action.DELETE):
         actions.append("DELETE")
-    if kind.side == "SOURCE" and ctx.can(Module.SOURCES, Action.OPERATE):
+    if kind.side == "SOURCE" and can(Action.OPERATE):
         actions.append("DISCOVER")
+    if can(Action.MANAGE_ACCESS):
+        actions.append("MANAGE_ACCESS")
     return actions
 
 

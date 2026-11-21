@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, ArrowRight, Clock, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Clock, Lock, RefreshCw, Share2 } from 'lucide-react';
 import Link from 'next/link';
 import * as React from 'react';
 
@@ -21,6 +21,7 @@ import { useI18n } from '@/providers/LanguageProvider';
  */
 export function ConnectionHeader({
   pipeline, scheduleLabel, onSyncNow, syncing, enabled, onToggleEnabled, toggling,
+  canOperate, canShare, onShare,
 }: {
   pipeline: PipelineDetail;
   scheduleLabel: string;
@@ -29,6 +30,11 @@ export function ConnectionHeader({
   enabled: boolean;
   onToggleEnabled: () => void;
   toggling: boolean;
+  /** `operate` on this pipeline, as the server resolved it. */
+  canOperate: boolean;
+  /** `manage_access` on this pipeline. */
+  canShare: boolean;
+  onShare: () => void;
 }) {
   const { t } = useI18n();
   const ws = useWorkspacePath();
@@ -47,7 +53,19 @@ export function ConnectionHeader({
 
       <div className="flex flex-col gap-3 pb-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
-          <h1 className="truncate text-h3 font-strong text-text-primary">{pipeline.name}</h1>
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="truncate text-h3 font-strong text-text-primary">{pipeline.name}</h1>
+            {pipeline.access_mode === 'restricted' && (
+              <span
+                className="inline-flex flex-shrink-0 items-center gap-1 rounded-full border border-stroke-structure px-2 py-0.5 text-tiny text-text-secondary"
+                title={t('access.mode.restricted.hint')}
+                data-testid="restricted-badge"
+              >
+                <Lock className="h-3 w-3" aria-hidden />
+                {t('access.mode.restricted')}
+              </span>
+            )}
+          </div>
           <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
             <ActorChip actor={pipeline.source} href={ws(`/sources/${pipeline.source.id}`)} />
             <ArrowRight className="h-3.5 w-3.5 flex-shrink-0 text-text-quaternary" aria-hidden />
@@ -61,10 +79,28 @@ export function ConnectionHeader({
             {scheduleLabel}
           </span>
 
+          {canShare && (
+            <button
+              type="button"
+              onClick={onShare}
+              data-testid="pipeline-share"
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-md border border-stroke-interactive px-2 py-1',
+                'text-caption font-emphasis text-text-secondary transition-colors',
+                'hover:border-stroke-interactive-strong hover:bg-surface-2',
+              )}
+            >
+              <Share2 className="h-3.5 w-3.5" aria-hidden />
+              {t('access.share')}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onSyncNow}
-            disabled={syncing}
+            disabled={syncing || !canOperate}
+            title={canOperate ? undefined : t('access.reason.operate')}
+            data-testid="pipeline-sync"
             className={cn(
               'inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-caption font-emphasis',
               'text-brand transition-colors hover:bg-surface-2 disabled:opacity-50',
@@ -77,7 +113,8 @@ export function ConnectionHeader({
 
           <EnabledSwitch
             enabled={enabled}
-            disabled={toggling}
+            disabled={toggling || !canOperate}
+            title={canOperate ? undefined : t('access.reason.operate')}
             onToggle={onToggleEnabled}
             enabledLabel={t('pipelines.enabled')}
             disabledLabel={t('pipelines.disabled')}
@@ -117,10 +154,11 @@ function ActorChip({ actor, href }: { actor: ActorRef; href: string }) {
  * ("it says Pause, so it must be running") to learn anything.
  */
 function EnabledSwitch({
-  enabled, disabled, onToggle, enabledLabel, disabledLabel,
+  enabled, disabled, onToggle, enabledLabel, disabledLabel, title,
 }: {
   enabled: boolean;
   disabled: boolean;
+  title?: string;
   onToggle: () => void;
   enabledLabel: string;
   disabledLabel: string;
@@ -131,6 +169,8 @@ function EnabledSwitch({
       role="switch"
       aria-checked={enabled}
       disabled={disabled}
+      title={title}
+      data-testid="pipeline-enabled"
       onClick={onToggle}
       className={cn(
         'inline-flex items-center gap-2 rounded-full py-1 pl-3 pr-1 transition-colors',

@@ -48,7 +48,9 @@ def build_router(kind, *, prefix: str, tag: str) -> APIRouter:
             session, ctx, kind, query=q, connector_key=connector_key, health=health,
             status=status, usage=usage, limit=limit, offset=offset,
         )
-        usage_map = await actor_service.pipeline_usage(session, ctx.workspace_id, kind)
+        usage_map = await actor_service.pipeline_usage(
+            session, ctx.workspace_id, kind,
+            await actor_service._hidden_pipelines(session, ctx))
 
         # Two queries for the page instead of two per row. At the 200-row
         # ceiling this endpoint allows, the per-row version issued 400 extra
@@ -179,6 +181,11 @@ def build_router(kind, *, prefix: str, tag: str) -> APIRouter:
         ctx.require(kind.module, Action.VIEW)
         await actor_service.get(session, ctx, kind, actor_id)
         rows = await actor_service.dependent_pipelines(session, ctx.workspace_id, kind, actor_id)
+        from app.services import resource_access
+
+        hidden = await resource_access.hidden_ids(
+            session, ctx, resource_access.KINDS["PIPELINE"])
+        rows = [p for p in rows if p.id not in hidden]
         return [
             {"id": str(p.id), "name": p.name, "status": p.status.value,
              "next_run_at": p.next_run_at.isoformat() if p.next_run_at else None}
@@ -196,7 +203,9 @@ def build_router(kind, *, prefix: str, tag: str) -> APIRouter:
 
     async def _detail(session, ctx, actor) -> ActorDetail:
         connector = await _connector(session, actor.connector_key)
-        usage_map = await actor_service.pipeline_usage(session, ctx.workspace_id, kind)
+        usage_map = await actor_service.pipeline_usage(
+            session, ctx.workspace_id, kind,
+            await actor_service._hidden_pipelines(session, ctx))
         owner = await actor_service.owner_of(session, actor.created_by)
         credentials = await secret_store.describe(session, actor.secret_ref)
         # Reported per spec-declared path. `describe` names what the record

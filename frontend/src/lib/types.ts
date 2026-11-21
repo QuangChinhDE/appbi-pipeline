@@ -42,7 +42,6 @@ export interface WorkspaceSummary {
   id: string;
   name: string;
   slug: string;
-  role: string | null;
   timezone: string;
   status: string;
   /**
@@ -63,7 +62,8 @@ export interface OrganizationSummary {
   id: string;
   name: string;
   slug: string;
-  role: string | null;
+  /** Organisation actions the caller holds. */
+  actions?: string[];
   status: string;
   workspace_count?: number | null;
 }
@@ -73,7 +73,7 @@ export interface OrgMember {
   user_id: string;
   email: string;
   full_name: string;
-  role: string;
+  actions: string[];
   created_at: string;
 }
 
@@ -87,7 +87,6 @@ export interface CurrentUser {
   is_platform_admin: boolean;
   workspace: WorkspaceSummary | null;
   workspaces: WorkspaceSummary[];
-  role: string | null;
   permissions: PermissionMap;
   /**
    * The level naming each module's action set, or `custom` where none does.
@@ -217,6 +216,7 @@ export interface Actor {
   updated_at: string;
   version: number;
   available_actions: string[];
+  access_mode?: AccessMode;
 }
 
 export interface ActorDetail extends Actor {
@@ -331,6 +331,7 @@ export interface Pipeline {
   updated_at: string;
   version: number;
   available_actions: string[];
+  access_mode?: AccessMode;
 }
 
 export interface PipelineStreamView {
@@ -1338,14 +1339,11 @@ export interface Member {
   user_id: string;
   email: string;
   full_name: string;
-  role: string;
   created_at: string;
-  /** What this person may actually do, resolved: preset plus any departure. */
+  /** What this person may do here: the stored map, as the gate reads it. */
   permissions: PermissionMap;
   /** Per module, the level naming that action set, or `custom`. */
   levels: Record<string, string>;
-  /** True once somebody has departed from the preset named by `role`. */
-  customised: boolean;
   /** `password`, `google`, or `both`. */
   auth_provider: string;
 }
@@ -1365,7 +1363,13 @@ export interface PermissionModule {
  */
 export interface PermissionCatalog {
   modules: PermissionModule[];
+  /** Quick-fill templates. Copied into checkboxes; never stored as a role. */
+  templates: Record<string, PermissionMap>;
+  /** The old name for `templates`. */
   presets: Record<string, PermissionMap>;
+  /** Actions grantable on an organisation. */
+  org_actions: string[];
+  resource_modules: string[];
 }
 
 /**
@@ -1410,8 +1414,8 @@ export interface WorkspaceSeat {
   workspace_id: string;
   /** The membership row the seat endpoints address. */
   membership_id: string;
-  role: string;
-  customised: boolean;
+  /** The module actions held in this workspace -- the seat itself. */
+  permissions: PermissionMap;
 }
 
 /** One row: a person, and everywhere they can reach. */
@@ -1421,16 +1425,19 @@ export interface PersonAcrossWorkspaces {
   full_name: string;
   is_active: boolean;
   auth_provider: string;
-  org_role: string | null;
+  /** Organisation actions held, or null without an organisation row. */
+  org_actions: string[] | null;
   /** The organisation membership row, which is what that endpoint addresses. */
   org_membership_id: string | null;
   seats: WorkspaceSeat[];
 }
 
-/** One workspace, one role: what a seat is, as an administrator picks it. */
+/** One workspace and the module actions held there. */
 export interface SeatGrant {
   workspace_id: string;
-  role: string;
+  /** The module actions to hold there; `template` names one instead. */
+  permissions?: PermissionMap;
+  template?: string;
 }
 
 /** Somebody joining, and everywhere they join at once. */
@@ -1438,7 +1445,8 @@ export interface OrgPersonCreate {
   email: string;
   full_name: string;
   password?: string;
-  org_role?: string;
+  /** Organisation actions to grant. */
+  org_actions?: string[];
   seats?: SeatGrant[];
   /** Copy every seat this person holds instead of listing them by hand. */
   like_user_id?: string;
@@ -1449,7 +1457,6 @@ export interface AccessChange {
   workspace_id: string;
   workspace_name: string;
   action: 'granted' | 'changed' | 'removed';
-  role: string | null;
 }
 
 export interface AccessChangeReport {
@@ -1771,4 +1778,63 @@ export interface SqlImportResult {
   renamed: { from: string; to: string }[];
   revision_id: string | null;
   invocation_id: string | null;
+}
+
+
+// ── per-resource access (User x Scope x Resource x Action) ────────────────
+export type ShareableResource = 'PIPELINE' | 'SOURCE' | 'DESTINATION';
+export type AccessMode = 'inherit' | 'restricted';
+
+export interface ResourceGrantEntry {
+  id: string;
+  user_id: string;
+  email: string | null;
+  full_name: string | null;
+  /** What was granted on this one resource. */
+  actions: string[];
+  /** What the person can actually do: the grant, capped by their module actions. */
+  effective_actions: string[];
+  /** Granted but cut by the module ceiling -- shown so nobody believes they
+   *  handed out more than the person can use. */
+  capped_actions: string[];
+  expires_at: string | null;
+  expired: boolean;
+  granted_by: string | null;
+  updated_at: string | null;
+}
+
+export interface ResourceAccess {
+  resource_type: ShareableResource;
+  resource_id: string;
+  access_mode: AccessMode;
+  grantable_actions: string[];
+  my_actions: string[];
+  grants: ResourceGrantEntry[];
+}
+
+export interface AccessCandidate {
+  user_id: string;
+  email: string;
+  full_name: string;
+  /** Module actions this person holds on the resource's module: the most any
+   *  grant can give them. */
+  ceiling: string[];
+  workspace_admin: boolean;
+  is_me: boolean;
+}
+
+export interface UserResourceGrant {
+  resource_type: ShareableResource;
+  resource_id: string;
+  resource_name: string;
+  access_mode: AccessMode;
+  actions: string[];
+  effective_actions: string[];
+  expires_at: string | null;
+  expired: boolean;
+}
+
+export interface PersonResourceGrant extends UserResourceGrant {
+  workspace_id: string;
+  workspace_name: string;
 }
