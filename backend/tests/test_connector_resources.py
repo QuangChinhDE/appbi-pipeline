@@ -288,3 +288,44 @@ def test_a_real_source_schema_change_is_still_recognised() -> None:
     assert failure.code == "SCHEMA_CHANGED"
     assert failure.remediation_action == "REDISCOVER_SCHEMA"
 
+
+
+# ── per-parent truncation (one request per parent, no paging) ────────────────
+
+def test_a_per_parent_stream_is_read_off_the_manifest() -> None:
+    """Sales' deal_activity is one call per deal, capped at 100: it is named,
+    with the field carrying the deal id. Its parent `deal` pages and is not."""
+    from app.adapters.airbyte_protocol.adapter import _per_parent_streams
+    from app.connectors.base_vn._extapi import compile_manifest
+    from app.connectors.base_vn.sales import SALES
+
+    found = _per_parent_streams(compile_manifest(SALES))
+    assert found.get("deal_activity") == "deal_id"
+    assert "deal" not in found
+    assert _per_parent_streams(None) == {}
+
+
+def test_a_parent_at_the_cap_is_named() -> None:
+    from app.adapters.airbyte_protocol.adapter import _suspect_parent_truncation
+
+    lines = _suspect_parent_truncation(
+        {"deal_activity": {"d-full": 100, "d-small": 14, "d-other": 99}})
+    assert len(lines) == 1
+    assert "d-full (100)" in lines[0] and "d-small" not in lines[0]
+    assert "deal_activity" in lines[0] and "source" in lines[0]
+
+
+@pytest.mark.parametrize("count", [1, 14, 20, 25, 50, 99, 101])
+def test_an_ordinary_parent_count_is_left_alone(count: int) -> None:
+    """Per parent, small round numbers are common: a deal with 20 or 50
+    activities is ordinary and must not warn."""
+    from app.adapters.airbyte_protocol.adapter import _suspect_parent_truncation
+
+    assert _suspect_parent_truncation({"deal_activity": {"d": count}}) == []
+
+
+def test_many_capped_parents_stay_one_readable_line() -> None:
+    from app.adapters.airbyte_protocol.adapter import _suspect_parent_truncation
+
+    (line,) = _suspect_parent_truncation({"deal_activity": {f"d{i:02}": 100 for i in range(25)}})
+    assert "25 parent record(s)" in line and "and 5 more" in line

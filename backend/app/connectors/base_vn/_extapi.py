@@ -98,6 +98,12 @@ class Parent:
     partition_field: str
     parent_key: str = "id"
     stamp: bool = False
+    #: Read the parent incrementally on this column, so a sync calls the
+    #: child only for parent records changed since the last one. The CDK
+    #: (`incremental_dependency`) keeps the parent's mark inside the child's
+    #: state. Unset, every parent record is iterated on every sync. Must be
+    #: one of the parent's cursor candidates.
+    changed_since: str | None = None
 
 
 @dataclass(frozen=True)
@@ -312,6 +318,17 @@ class ExtapiConnector:
                                      stream.keyset, stream.offset)) > 1:
                 raise ValueError(
                     f"{self.app}.{stream.name}: only one paging scheme per stream")
+            if stream.parent and stream.parent.changed_since:
+                parent = self.stream(stream.parent.stream)
+                if not parent.incremental or stream.parent.changed_since not in parent.incremental.candidates:
+                    raise ValueError(
+                        f"{self.app}.{stream.name}: changed_since "
+                        f"{stream.parent.changed_since!r} is not a cursor candidate of "
+                        f"{stream.parent.stream!r}")
+                if not stream.incremental:
+                    raise ValueError(
+                        f"{self.app}.{stream.name}: changed_since needs the child to be "
+                        "incremental; its state is where the parent's mark is kept")
             if stream.parent and stream.parent.stream not in names:
                 raise ValueError(
                     f"{self.app}.{stream.name}: parent {stream.parent.stream!r} "
@@ -358,8 +375,12 @@ def _error_handler(connector: ExtapiConnector) -> dict[str, Any]:
                     # "No active user with this username in this workspace"
                     # arrived there and the reader saw only "invalid_data".
                     "{% if response.get('errors') %} {{ response.get('errors') }}{% endif %}"
-                    "{% if response.get('error') == 'scope_required' %}"
+                    # `insufficient_scope` (measured 2026-11-21 on
+                    # base.com.vn) names the missing scopes in `scopes`.
+                    "{% if response.get('error') in ('scope_required', 'insufficient_scope') %}"
                     f" Re-issue the API key with {connector.scopes}."
+                    "{% if response.get('scopes') %} Missing: "
+                    "{{ response.get('scopes') | join(', ') }}.{% endif %}"
                     "{% elif response.get('error') == 'unauthorized' %}"
                     " Check the API key, and that the domain matches the Base "
                     "installation that issued it."
@@ -376,7 +397,16 @@ def _error_handler(connector: ExtapiConnector) -> dict[str, Any]:
                 ),
             },
         ],
+        # The gateway's quota is per key and per window -- 200 calls, reset
+        # about every 10 minutes (measured 2026-11-21 on base.com.vn) -- and
+        # a 429 says when it resets in `Retry-After`. Exponential backoff
+        # alone gave up after ~2 minutes, inside the window, and a stream read
+        # once per parent record (one call per deal) lost the rest of its
+        # partitions. Waiting for the header lets such a sync finish; a wait
+        # longer than the CDK's 10-minute retry budget stops instead.
         "backoff_strategies": [
+            {"type": "WaitTimeFromHeader", "header": "Retry-After",
+             "max_waiting_time_in_seconds": 600},
             {"type": "ExponentialBackoffStrategy", "factor": 2},
         ],
     }
@@ -608,6 +638,7 @@ def _stream_manifest(connector: ExtapiConnector, stream: ExtapiStream) -> dict[s
                 "stream": {"$ref": f"#/definitions/streams/{stream.parent.stream}"},
                 "parent_key": stream.parent.parent_key,
                 "partition_field": stream.parent.partition_field,
+                **({"incremental_dependency": True} if stream.parent.changed_since else {}),
             }],
         })
     if stream.split:
@@ -780,16 +811,33 @@ def _as_parent(streams: dict[str, dict[str, Any]], name: str) -> dict[str, Any]:
     return parent
 
 
+def _as_changed_parent(streams: dict[str, dict[str, Any]], name: str, column: str) -> dict[str, Any]:
+    """The parent of a `changed_since` child: read incrementally on `column`.
+
+    Unlike `_as_parent`, it keeps its cursor -- fixed to `column`, not left
+    for the catalogue to pick, since the parent is not in the catalogue as
+    such. Its own parents stay cursor-free.
+    """
+    parent = _as_parent(streams, name)
+    parent["incremental_sync"] = copy.deepcopy(streams[name]["incremental_sync"])
+    parent["incremental_sync"]["cursor_field"] = column
+    parent["incremental_sync"]["allow_catalog_defined_cursor_field"] = False
+    return parent
+
+
 def compile_manifest(connector: ExtapiConnector) -> dict[str, Any]:
     connector.validate()
     streams = {s.name: _stream_manifest(connector, s) for s in connector.streams}
     # Children reference cursor-free copies of their parents; see `_as_parent`.
     # Copies are taken from the untouched definitions, before any is rewired.
     original = copy.deepcopy(streams)
-    for stream in streams.values():
-        for router in _routers(stream):
+    for declared in connector.streams:
+        for router in _routers(streams[declared.name]):
             for config in router.get("parent_stream_configs", []):
-                config["stream"] = _as_parent(original, config["stream"]["$ref"].rsplit("/", 1)[-1])
+                name = config["stream"]["$ref"].rsplit("/", 1)[-1]
+                changed = declared.parent.changed_since if declared.parent else None
+                config["stream"] = (_as_changed_parent(original, name, changed) if changed
+                                    else _as_parent(original, name))
     # The first stream with no parent and no paging: one call that confirms
     # the key and its scope, not a crawl.
     checkable = next(

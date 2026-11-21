@@ -102,6 +102,63 @@ def _suspect_truncation(stats: dict, non_paginating: set[str] | None = None) -> 
     return lines
 
 
+def _per_parent_streams(manifest: dict | None) -> dict[str, str]:
+    """Streams read once per parent record, mapped to the field naming it.
+
+    A stream that cannot page and runs one request per parent -- Sales'
+    `deal_activity`, one call per deal, capped at 100 entries -- can be cut
+    short on a single parent while its total looks ordinary: 527 deals with
+    685 activities say nothing about the one deal that hit the cap. Only such
+    a stream that writes its parent's id onto each record (an `AddFields` from
+    `stream_partition`) can be counted per parent, so only those are named.
+    """
+    if not manifest:
+        return {}
+    found: dict[str, str] = {}
+    for name, stream in (manifest.get("definitions", {}).get("streams") or {}).items():
+        retriever = stream.get("retriever") or {}
+        if (retriever.get("paginator") or {}).get("type") != "NoPagination":
+            continue
+        routers = retriever.get("partition_router") or []
+        routers = routers if isinstance(routers, list) else [routers]
+        if not any(r.get("type") == "SubstreamPartitionRouter" for r in routers):
+            continue
+        for transformation in stream.get("transformations") or []:
+            for added in transformation.get("fields") or []:
+                if "stream_partition." in str(added.get("value", "")) and added.get("path"):
+                    found[name] = added["path"][0]
+    return found
+
+
+#: Per parent, only a cap this large is worth a warning: a deal with exactly
+#: 20 or 50 activities is ordinary, one with exactly 100 is the endpoint's cap.
+_PER_PARENT_MINIMUM = 100
+
+
+def _suspect_parent_truncation(counts: dict[str, dict[str, int]]) -> list[str]:
+    """Parents whose records ended on exactly a common page size.
+
+    `counts` is stream -> parent id -> records read in this sync. A parent at
+    the cap may have older records the endpoint did not return.
+    """
+    lines: list[str] = []
+    for stream_name, per_parent in counts.items():
+        capped = sorted(
+            (parent, n) for parent, n in per_parent.items()
+            if n >= _PER_PARENT_MINIMUM and n in _PAGE_SIZED_COUNTS)
+        if not capped:
+            continue
+        shown = ", ".join(f"{parent} ({n})" for parent, n in capped[:20])
+        more = f" and {len(capped) - 20} more" if len(capped) > 20 else ""
+        lines.append(
+            f"[engine] stream '{stream_name}': {len(capped)} parent record(s) returned "
+            f"exactly a common page size: {shown}{more}. The endpoint may have capped "
+            "them, so older records of those parents may be missing. Worth checking "
+            "against the source before trusting the count."
+        )
+    return lines
+
+
 def _exit_without_explanation(side: str, exit_code: int | None) -> str:
     """Wording for a connector that died saying nothing.
 
@@ -741,6 +798,9 @@ class EmbeddedAirbyteAdapter:
             source_errors: list[str] = []
             dest_errors: list[str] = []
 
+            per_parent = _per_parent_streams(request.source.declarative_manifest)
+            parent_counts: dict[str, dict[str, int]] = {}
+
             async def pump_source() -> None:
                 assert source_proc.stdout is not None and dest_proc.stdin is not None
                 async for raw_line in source_proc.stdout:
@@ -763,6 +823,12 @@ class EmbeddedAirbyteAdapter:
                             job.stream_stats[key] = stat
                         stat.records_emitted += 1
                         stat.bytes_emitted += size
+                        parent_field = per_parent.get(stream_name)
+                        if parent_field:
+                            data = (message.payload.get("record") or {}).get("data") or {}
+                            parent = str(data.get(parent_field))
+                            seen = parent_counts.setdefault(stream_name, {})
+                            seen[parent] = seen.get(parent, 0) + 1
                         # Counted under the name the source used, because that
                         # is what the pipeline's stream rows are keyed by, and
                         # forwarded under the name the destination expects.
@@ -854,6 +920,8 @@ class EmbeddedAirbyteAdapter:
                 job.stream_stats,
                 _non_paginating_streams(request.source.declarative_manifest),
             ):
+                emit(line)
+            for line in _suspect_parent_truncation(parent_counts):
                 emit(line)
 
             if job.cancel_requested:
