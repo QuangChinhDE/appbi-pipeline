@@ -27,6 +27,13 @@ class _ActorMixin:
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
+    #: `inherit`: whoever holds the module action may act on this row, as
+    #: always. `restricted`: only people with a resource grant on it, plus
+    #: workspace administrators (see `app.services.resource_access`).
+    #: `created_by` confers nothing: authority is granted, not remembered.
+    access_mode: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="inherit", server_default="inherit"
+    )
 
 
 class Source(Base, TimestampMixin, _ActorMixin):

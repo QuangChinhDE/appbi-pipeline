@@ -11,7 +11,8 @@ import uuid
 from dataclasses import dataclass, field
 
 from app.core.permissions import (
-    Action, Module, OrgRole, Role, allowed, effective, org_require, require,
+    Action, Module, OrgRole, Role, allowed, is_workspace_admin, org_actions_from,
+    org_allowed, org_require, require, workspace_actions,
 )
 
 
@@ -19,7 +20,9 @@ from app.core.permissions import (
 class RequestContext:
     user_id: uuid.UUID | None
     workspace_id: uuid.UUID
-    role: Role
+    #: LEGACY, display only. No gate reads it: authority is the stored action
+    #: sets below. Kept so log lines and old clients still have a value.
+    role: Role | None
     trace_id: str
     #: The organisation that owns `workspace_id`, and this user's standing in
     #: it. `org_role` is None for a platform admin reaching a workspace they
@@ -40,6 +43,9 @@ class RequestContext:
     #: asks a permission question does no work, and one that asks fifty resolves
     #: the same answer fifty times instead of reading the row again.
     permission_overrides: dict | None = None
+    #: The organisation actions stored for this person in the organisation
+    #: that owns the workspace.
+    org_action_list: list | None = None
     _perms: dict | None = field(default=None, repr=False, compare=False)
 
     @property
@@ -52,27 +58,31 @@ class RequestContext:
         that opens, and an endpoint behind it that returns 403.
         """
         if self._perms is None:
-            self._perms = effective(
-                self.role, self.permission_overrides,
+            self._perms = workspace_actions(
+                self.permission_overrides,
                 is_platform_admin=self.is_platform_admin,
+                org_actions=self.org_actions,
             )
         return self._perms
 
+    @property
+    def org_actions(self) -> set[Action]:
+        return org_actions_from(self.org_action_list, is_platform_admin=self.is_platform_admin)
+
+    @property
+    def is_workspace_admin(self) -> bool:
+        return is_workspace_admin(self.permissions)
+
     def require(self, module: Module, action: Action) -> None:
-        require(self.permissions, module, action, self.role)
+        require(self.permissions, module, action)
 
     def require_org(self, action: Action) -> None:
         """Authority over the organisation itself, not over what is inside a
-        workspace. A platform admin passes regardless: they administer the
-        deployment the organisation lives in."""
-        if self.is_platform_admin:
-            return
-        org_require(self.org_role, action)
+        workspace."""
+        org_require(self.org_actions, action)
 
     def can_org(self, action: Action) -> bool:
-        from app.core.permissions import org_allowed
-
-        return self.is_platform_admin or org_allowed(self.org_role, action)
+        return org_allowed(self.org_actions, action)
 
     def can(self, module: Module, action: Action) -> bool:
         return allowed(self.permissions, module, action)

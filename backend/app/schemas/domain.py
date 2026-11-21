@@ -62,6 +62,8 @@ class OrganizationSummary(ORMModel):
     #: The caller's role in it; None for a platform admin who administers the
     #: deployment without belonging to this organisation.
     role: str | None = None
+    #: The organisation actions the caller holds.
+    actions: list[str] = Field(default_factory=list)
     status: str = "ACTIVE"
     workspace_count: int | None = None
 
@@ -76,11 +78,16 @@ class OrgMemberInvite(_EmailMixin, BaseModel):
     # Same bound as MemberInvite; the route runs `password_problems()`, which
     # is the policy that actually decides.
     password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=200)
-    role: str = "ORG_MEMBER"
+    #: Organisation actions to grant; `role` names a template when absent.
+    actions: list[str] | None = None
+    role: str | None = None
 
 
 class OrgMemberRoleUpdate(BaseModel):
-    role: str
+    """The organisation actions to store; `role` names a template instead."""
+
+    actions: list[str] | None = None
+    role: str | None = None
 
 
 class OrgMemberView(ORMModel):
@@ -88,7 +95,9 @@ class OrgMemberView(ORMModel):
     user_id: uuid.UUID
     email: str
     full_name: str
-    role: str
+    #: LEGACY, display only.
+    role: str | None = None
+    actions: list[str] = Field(default_factory=list)
     created_at: datetime
 
 
@@ -159,7 +168,9 @@ class MemberView(BaseModel):
     user_id: uuid.UUID
     email: str
     full_name: str
-    role: str
+    #: LEGACY, display only; null for every seat created since roles stopped
+    #: deciding anything.
+    role: str | None = None
     created_at: datetime
     #: What this person may actually do, resolved -- preset plus whatever the
     #: membership stores on top of it. The editor renders from this, never from
@@ -181,7 +192,8 @@ class MemberView(BaseModel):
 class MemberInvite(_EmailMixin, BaseModel):
     email: str = Field(max_length=255)
     full_name: str = Field(min_length=1, max_length=255)
-    role: str
+    #: Optional template name to start from when `permissions` is not sent.
+    role: str | None = None
     # The route runs `password_problems()`, which is the real policy. This
     # bound only stops an obviously-too-short value early; it said 8 while the
     # policy said 12, so an invite could set a password the owner of that
@@ -254,7 +266,8 @@ class OrganizationOverview(BaseModel):
 
 
 class WorkspaceSeat(BaseModel):
-    """One cell of the people-by-workspace grid."""
+    """One cell of the people-by-workspace grid: a workspace and the module
+    actions the person holds there."""
 
     workspace_id: uuid.UUID
     #: The membership row, which is what the seat endpoints address. Sent with
@@ -262,7 +275,9 @@ class WorkspaceSeat(BaseModel):
     #: caller, and making it fetch a workspace's whole member list to learn one
     #: id would be a request per cell edited.
     membership_id: uuid.UUID
-    role: str
+    #: LEGACY, display only.
+    role: str | None = None
+    permissions: dict[str, list[str]] = Field(default_factory=dict)
     #: True once the membership departs from the preset its role names, so the
     #: grid can say the role is no longer the whole answer.
     customised: bool = False
@@ -282,8 +297,11 @@ class PersonAcrossWorkspaces(BaseModel):
     full_name: str
     is_active: bool = True
     auth_provider: str = "password"
-    #: None for somebody who holds workspace seats without an organisation row.
+    #: LEGACY, always null now; `org_actions` is the grant.
     org_role: str | None = None
+    #: Organisation actions held, or null when the person has no organisation
+    #: row (a workspace seat only).
+    org_actions: list[str] | None = None
     #: The organisation membership row, which is what that endpoint addresses.
     #: None alongside a None `org_role`, and the two always travel together --
     #: sending the user id instead was a patch aimed at a row that does not
@@ -293,10 +311,15 @@ class PersonAcrossWorkspaces(BaseModel):
 
 
 class SeatGrant(BaseModel):
-    """One workspace, one role. What a seat is, as an administrator picks it."""
+    """One workspace and the module actions held in it.
+
+    `permissions` is the seat; `role` names a template to fill it from when
+    `permissions` is not sent.
+    """
 
     workspace_id: uuid.UUID
-    role: str
+    role: str | None = None
+    permissions: dict[str, list[str] | str] | None = None
 
 
 class OrgPersonCreate(_EmailMixin, BaseModel):
@@ -310,7 +333,9 @@ class OrgPersonCreate(_EmailMixin, BaseModel):
     email: str = Field(max_length=255)
     full_name: str = Field(min_length=1, max_length=255)
     password: str | None = Field(default=None, min_length=MIN_PASSWORD_LENGTH, max_length=200)
-    org_role: str = "ORG_MEMBER"
+    #: Organisation actions to grant. When absent, `org_role` names a template.
+    org_actions: list[str] | None = None
+    org_role: str | None = None
     seats: list[SeatGrant] = Field(default_factory=list)
     #: Copy every seat this person has instead of listing them by hand. The
     #: most common onboarding sentence is "same as somebody who already does
@@ -508,6 +533,8 @@ class ActorView(ORMModel):
     updated_at: datetime
     version: int = 1
     available_actions: list[str] = Field(default_factory=list)
+    #: `inherit` or `restricted` (see `app.services.resource_access`).
+    access_mode: str = "inherit"
 
 
 class ActorDetail(ActorView):
@@ -645,6 +672,8 @@ class PipelineView(BaseModel):
     updated_at: datetime
     version: int = 1
     available_actions: list[str] = Field(default_factory=list)
+    #: `inherit` or `restricted` (see `app.services.resource_access`).
+    access_mode: str = "inherit"
 
 
 class StreamSyncState(BaseModel):

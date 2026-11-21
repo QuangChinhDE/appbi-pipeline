@@ -76,6 +76,13 @@ class Action(str, Enum):
     #: Writing or rotating the secret a connection authenticates with.
     MANAGE_CREDENTIALS = "manage_credentials"
     DELETE = "delete"
+    #: Toggle a resource between inherit and restricted, and grant or revoke
+    #: other people's access to it. Never implied by EDIT: changing what a
+    #: pipeline does and changing who may touch it are different decisions.
+    MANAGE_ACCESS = "manage_access"
+    #: Organisation axis: reach every workspace the organisation holds with
+    #: every module action, without a seat in each.
+    ACCESS_ALL_WORKSPACES = "access_all_workspaces"
     #: The organisation axis only. Deliberately absent from every entry in
     #: `MODULE_ACTIONS`, so it can never be granted on a module -- which is
     #: what it always meant, and what the old matrix obscured by handing it to
@@ -98,19 +105,19 @@ class Action(str, Enum):
 MODULE_ACTIONS: dict[Module, tuple[Action, ...]] = {
     Module.SOURCES: (
         Action.VIEW, Action.CREATE, Action.EDIT, Action.OPERATE,
-        Action.MANAGE_CREDENTIALS, Action.DELETE,
+        Action.MANAGE_CREDENTIALS, Action.DELETE, Action.MANAGE_ACCESS,
     ),
     Module.DESTINATIONS: (
         Action.VIEW, Action.CREATE, Action.EDIT, Action.OPERATE,
-        Action.MANAGE_CREDENTIALS, Action.DELETE,
+        Action.MANAGE_CREDENTIALS, Action.DELETE, Action.MANAGE_ACCESS,
     ),
     Module.PIPELINES: (
         Action.VIEW, Action.VIEW_DATA, Action.CREATE, Action.EDIT,
-        Action.OPERATE, Action.RESET, Action.DELETE,
+        Action.OPERATE, Action.RESET, Action.DELETE, Action.MANAGE_ACCESS,
     ),
     Module.TRANSFORMS: (
         Action.VIEW, Action.VIEW_DATA, Action.CREATE, Action.EDIT,
-        Action.OPERATE, Action.RESET, Action.DELETE,
+        Action.OPERATE, Action.RESET, Action.DELETE, Action.MANAGE_ACCESS,
     ),
     #: Cancelling and retrying a run is operating it; reading a log that quotes
     #: the rows that failed is reading the data.
@@ -407,14 +414,13 @@ def allowed(perms: dict[Module, set[Action]], module: Module, action: Action) ->
 
 
 def require(
-    perms: dict[Module, set[Action]], module: Module, action: Action, role: Role,
+    perms: dict[Module, set[Action]], module: Module, action: Action, role=None,
 ) -> None:
     if not allowed(perms, module, action):
         raise ForbiddenError(
             f"This account does not carry {action.value} on {module.value}.",
             code="MODULE_ACTION_DENIED",
-            details={"module": module.value, "action": action.value,
-                     "role": role.value},
+            details={"module": module.value, "action": action.value},
         )
 
 
@@ -447,22 +453,20 @@ def catalogue() -> dict:
             }
             for module in Module
         ],
-        "presets": {
-            role.value: serialise(PRESETS[role])
-            for role in ASSIGNABLE_ROLES
-        },
+        # Quick-fill templates for the editor. Copied into checkboxes once;
+        # never stored as a role and never consulted by a gate.
+        "templates": {role.value: template(role) for role in TEMPLATES},
+        # The old name, for a client built before templates were renamed.
+        "presets": {role.value: template(role) for role in TEMPLATES},
+        "org_actions": [a.value for a in ORG_ACTIONS],
+        "resource_modules": sorted(m.value for m in RESOURCE_MODULES),
     }
 
 
 class OrgRole(str, Enum):
-    """Authority over an organisation, which owns workspaces.
-
-    Deliberately a separate axis from `Role`. A workspace role answers "what may
-    this person do inside this workspace"; an organisation role answers "which
-    workspaces exist, who may open them, and who pays". Collapsing the two would
-    mean every new workspace needed a membership row for every administrator
-    before anyone could see it -- the failure mode where a tenant creates a
-    workspace and immediately cannot administer it.
+    """LEGACY. The organisation roles that existed before authority became a
+    set of actions stored per person. Kept only so the migration can read old
+    rows and the downgrade can write them; nothing at runtime decides with it.
     """
 
     ORG_OWNER = "ORG_OWNER"
@@ -470,60 +474,201 @@ class OrgRole(str, Enum):
     ORG_MEMBER = "ORG_MEMBER"
 
 
-#: Organisation-level authority. `CREATE` makes workspaces and `ADMIN` manages
-#: organisation members.
+#: What can be granted on an organisation, and nothing else. Separate verbs
+#: rather than one Admin bit:
 #:
-#: `DELETE` is what separates owning the organisation from running it: it gates
-#: every operation on an ORG_OWNER, so an ORG_ADMIN can neither mint one nor
-#: demote one. Deleting a workspace is not implemented yet -- it destroys
-#: pipelines and run history, so it wants a confirmation flow rather than an
-#: endpoint added in passing -- and when it lands this is the permission it
-#: belongs behind.
+#: * `view`    -- see the organisation and its workspace list
+#: * `edit`    -- rename it, change its settings
+#: * `create`  -- create workspaces
+#: * `delete`  -- remove workspaces; also the only holder who may grant
+#:                or revoke `delete` itself
+#: * `admin`   -- manage the people of the organisation and their access
+#: * `access_all_workspaces` -- every module action in every workspace it holds
+ORG_ACTIONS: tuple[Action, ...] = (
+    Action.VIEW, Action.EDIT, Action.CREATE, Action.DELETE, Action.ADMIN,
+    Action.ACCESS_ALL_WORKSPACES,
+)
+
+#: LEGACY mapping, read by the migration and `materialise_org` only.
 ORG_MATRIX: dict[OrgRole, set[Action]] = {
-    OrgRole.ORG_OWNER: {Action.VIEW, Action.CREATE, Action.EDIT, Action.DELETE, Action.ADMIN},
-    # Runs the organisation day to day but cannot dissolve it or delete a
-    # workspace, which destroys pipelines and history that are not theirs.
-    OrgRole.ORG_ADMIN: {Action.VIEW, Action.CREATE, Action.EDIT, Action.ADMIN},
-    # Belongs to the organisation and nothing more: reaches only the workspaces
-    # they were explicitly added to.
+    OrgRole.ORG_OWNER: set(ORG_ACTIONS),
+    OrgRole.ORG_ADMIN: {Action.VIEW, Action.CREATE, Action.EDIT, Action.ADMIN,
+                        Action.ACCESS_ALL_WORKSPACES},
     OrgRole.ORG_MEMBER: {Action.VIEW},
 }
 
-#: Organisation roles that carry implicit OWNER inside every workspace the
-#: organisation holds. This is the whole point of the layer, and the one place
-#: that decides it.
 ORG_ROLES_WITH_WORKSPACE_ACCESS: frozenset[OrgRole] = frozenset(
     {OrgRole.ORG_OWNER, OrgRole.ORG_ADMIN}
 )
 
 
-def org_allowed(role: OrgRole | None, action: Action) -> bool:
-    if role is None:
-        return False
-    return action in ORG_MATRIX.get(role, set())
+def org_actions_from(stored, *, is_platform_admin: bool = False) -> set[Action]:
+    """THE organisation resolution: the stored set, read narrowly.
+
+    A platform administrator holds every organisation action -- that flag is
+    the deployment's break-glass account, set outside the product, never by an
+    organisation administrator.
+    """
+    if is_platform_admin:
+        return set(ORG_ACTIONS)
+    out: set[Action] = set()
+    for item in stored or ():
+        try:
+            action = Action(str(item))
+        except ValueError:
+            continue
+        if action in ORG_ACTIONS:
+            out.add(action)
+    return out
 
 
-def org_require(role: OrgRole | None, action: Action) -> None:
-    if not org_allowed(role, action):
+def parse_org_actions(raw) -> list[str]:
+    """Validate a submitted organisation action list; raise, never trim."""
+    if not isinstance(raw, (list, tuple, set)):
+        raise ValidationErrorLike("Organisation actions must be a list.", "PERMISSION_SHAPE")
+    out: set[Action] = set()
+    for item in raw:
+        try:
+            action = Action(str(item))
+        except ValueError:
+            raise ValidationErrorLike(f"Unknown action: {item}", "ACTION_UNKNOWN") from None
+        if action not in ORG_ACTIONS:
+            raise ValidationErrorLike(
+                f"{action.value} cannot be granted on an organisation.",
+                "ACTION_NOT_ON_ORG",
+            )
+        out.add(action)
+    # Every other organisation action is meaningless without seeing it.
+    if out:
+        out.add(Action.VIEW)
+    return sorted(a.value for a in out)
+
+
+def org_allowed(actions: set[Action] | None, action: Action) -> bool:
+    return action in (actions or set())
+
+
+def org_require(actions: set[Action] | None, action: Action) -> None:
+    if not org_allowed(actions, action):
         raise ForbiddenError(
-            f"The organization role {role.value if role else 'none'} does "
-            f"not carry {action.value} on the organization.",
+            f"This account does not carry {action.value} on the organization.",
             code="ORG_ACTION_DENIED",
-            details={"scope": "organization", "action": action.value,
-                     "role": role.value if role else "none"},
+            details={"scope": "organization", "action": action.value},
         )
 
 
-def org_permissions(role: OrgRole | None) -> list[str]:
-    """Serialised for the FE beside the workspace map, never merged into it:
-    the two answer different questions and merging them hid that."""
-    return sorted(a.value for a in ORG_MATRIX.get(role, set())) if role else []
+def org_permissions(actions: set[Action] | None) -> list[str]:
+    return sorted(a.value for a in (actions or set()))
 
 
-#: Roles a workspace can hand out. PLATFORM_ADMIN is a property of the account
-#: (`users.is_platform_admin`), not a membership, so offering it in a role
-#: picker would be a control that silently does nothing.
+def materialise_org(role) -> list[str]:
+    """LEGACY -> stored: the action set an old organisation role meant."""
+    if role is None:
+        return []
+    return sorted(a.value for a in ORG_MATRIX[OrgRole(str(getattr(role, "value", role)))])
+
+
+def legacy_org_role(actions) -> OrgRole:
+    """Stored -> LEGACY, for the downgrade only."""
+    held = org_actions_from(actions)
+    # Never widen: both old administrator roles reached every workspace.
+    if Action.ACCESS_ALL_WORKSPACES not in held:
+        return OrgRole.ORG_MEMBER
+    if {Action.DELETE, Action.ADMIN} <= held:
+        return OrgRole.ORG_OWNER
+    return OrgRole.ORG_ADMIN
+
+
+#: Templates a picker may offer. A template fills checkboxes once; it is not
+#: stored and not enforced. PLATFORM_ADMIN is an account flag, never a template.
 ASSIGNABLE_ROLES: tuple[Role, ...] = (
     Role.OWNER, Role.DATA_ADMIN, Role.CONNECTOR_DEV,
     Role.OPERATOR, Role.ANALYST, Role.AUDITOR,
 )
+TEMPLATES = ASSIGNABLE_ROLES
+
+#: Modules whose rows can be restricted and shared one by one.
+RESOURCE_MODULES: frozenset[Module] = frozenset(
+    {Module.SOURCES, Module.DESTINATIONS, Module.PIPELINES, Module.TRANSFORMS}
+)
+
+
+# ── Workspace scope: stored actions, no role ─────────────────────────────────
+
+def full_workspace() -> dict[Module, set[Action]]:
+    return {m: set(MODULE_ACTIONS[m]) for m in Module}
+
+
+def workspace_actions(
+    stored: dict | None, *, is_platform_admin: bool = False,
+    org_actions: set[Action] | None = None,
+) -> dict[Module, set[Action]]:
+    """THE workspace resolution.
+
+    1. a platform administrator, or a person whose organisation grant carries
+       `access_all_workspaces`, holds every module action;
+    2. otherwise the membership's stored map is the whole answer -- a module it
+       does not mention is a module the person cannot touch. No preset fills
+       gaps: that was the role deciding, and the role no longer decides.
+    """
+    if is_platform_admin or Action.ACCESS_ALL_WORKSPACES in (org_actions or set()):
+        return full_workspace()
+    resolved: dict[Module, set[Action]] = {m: set() for m in Module}
+    for key, raw in (stored or {}).items():
+        module = _as_module(key)
+        if module is not None:
+            resolved[module] = _as_actions(module, raw)
+    return resolved
+
+
+def is_workspace_admin(perms: dict[Module, set[Action]]) -> bool:
+    """Who sees every resource of a workspace regardless of restriction: the
+    people who may already rewrite everybody's permissions there."""
+    return Action.EDIT in perms.get(Module.MEMBERS, set())
+
+
+def materialise(role, overrides: dict | None) -> dict[str, list[str]]:
+    """LEGACY -> stored: the complete map an old (role, overrides) pair meant.
+
+    Exactly `effective(role, overrides)` for every action that existed before,
+    plus `manage_access` on resource modules only for people holding
+    `members: edit` -- who could already rewrite anybody's permissions, so it
+    hands out nothing they did not have.
+    """
+    if role is None:
+        perms = {m: set() for m in Module}
+    else:
+        perms = effective(Role(str(getattr(role, "value", role))), overrides)
+    admin = is_workspace_admin(perms)
+    for module in Module:
+        held = perms.setdefault(module, set())
+        if module in RESOURCE_MODULES and admin and Action.VIEW in held:
+            held.add(Action.MANAGE_ACCESS)
+        else:
+            held.discard(Action.MANAGE_ACCESS)
+    return serialise(perms)
+
+
+def template(role: Role) -> dict[str, list[str]]:
+    """A template, as checkboxes: what the old preset meant, materialised."""
+    return materialise(role, None)
+
+
+def legacy_role(stored: dict | None) -> Role:
+    """Stored -> LEGACY, for the downgrade only.
+
+    The old resolver lets a module stored on the membership win over the
+    preset, and a materialised map stores every module, so whichever role is
+    written here changes nothing the person can do. OWNER for workspace
+    administrators keeps the old last-owner guard satisfied.
+    """
+    return Role.OWNER if is_workspace_admin(workspace_actions(stored)) else Role.AUDITOR
+
+
+def exceeding(granter: dict[Module, set[Action]], wanted: dict[Module, set[Action]]) -> list[str]:
+    """Module actions in `wanted` the granter does not hold. Empty = allowed."""
+    return sorted(
+        f"{m.value}:{a.value}"
+        for m, actions in wanted.items() for a in actions
+        if a not in granter.get(m, set())
+    )

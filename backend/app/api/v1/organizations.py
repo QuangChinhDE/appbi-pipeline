@@ -11,11 +11,14 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Response
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from app.api.deps import CtxDep, SessionDep
 from app.core.errors import ForbiddenError, ResourceInUseError, ValidationError
-from app.core.permissions import Action, Module, OrgRole, Role, catalogue, effective
+from app.core.permissions import (
+    Action, Module, ValidationErrorLike, catalogue, full_workspace, materialise_org,
+    org_actions_from, parse_org_actions, serialise, workspace_actions,
+)
 from app.core.security import hash_password, password_problems
 from app.models.enums import PipelineStatus, ResourceStatus, RunStatus, WorkspaceStatus
 from app.models.integration import Destination, Pipeline, Source
@@ -30,7 +33,7 @@ from app.schemas.domain import (
     OrganizationSummary, OrganizationUpdate, OrgMemberInvite, OrgMemberRoleUpdate, OrgMemberView,
     WorkspaceCreate, WorkspaceSummary,
 )
-from app.services import audit, members as member_service
+from app.services import audit, members as member_service, resource_access
 
 router = APIRouter(tags=["organization"])
 
@@ -44,36 +47,69 @@ def _org_id(ctx) -> uuid.UUID:
     return ctx.organization_id
 
 
-def _parse_org_role(raw: str) -> OrgRole:
-    try:
-        return OrgRole(raw.upper())
-    except ValueError as exc:
-        raise ValidationError(
-            f"'{raw}' is not an organization role.",
-            code="ORG_ROLE_INVALID", details={"role": raw},
-        ) from exc
+def _org_actions(actions, legacy_role: str | None = None) -> list[str]:
+    """What an organisation grant should store: the explicit list if sent,
+    else the actions an old organisation role name meant (a template)."""
+    if actions is not None:
+        try:
+            return parse_org_actions(actions)
+        except ValidationErrorLike as exc:
+            raise ValidationError(exc.message, code=exc.code) from None
+    if legacy_role:
+        try:
+            return materialise_org(legacy_role.upper())
+        except ValueError as exc:
+            raise ValidationError(
+                f"'{legacy_role}' is not an organization template.",
+                code="ORG_ROLE_INVALID", details={"role": legacy_role},
+            ) from exc
+    return ["view"]
 
 
-async def _assert_not_last_org_owner(session, organization_id, membership_id: uuid.UUID) -> None:
-    """The organisation equivalent of the workspace last-owner rule.
+def _assert_may_grant_org(ctx, target_user_id, before: list[str], after: list[str]) -> None:
+    """No self-grant; nothing beyond what the granter holds; and only a holder
+    of `delete` may give or take `delete` -- the line between running the
+    organisation and owning it."""
+    if ctx.user_id is not None and str(target_user_id) == str(ctx.user_id):
+        raise ForbiddenError("You cannot change your own organization access.",
+                             code="SELF_GRANT")
+    mine = ctx.org_actions
+    added = org_actions_from(after) - org_actions_from(before)
+    over = sorted(a.value for a in added if a not in mine)
+    if over:
+        raise ForbiddenError("You cannot grant organization actions you do not hold.",
+                             code="GRANT_EXCEEDS_OWN", details={"actions": over})
+    touched = org_actions_from(after) ^ org_actions_from(before)
+    if Action.DELETE in touched and Action.DELETE not in mine:
+        raise ForbiddenError("Only someone holding delete on the organization can "
+                             "grant or revoke it.", code="ORG_DELETE_RESTRICTED")
 
-    Losing the last ORG_OWNER is worse than losing the last workspace OWNER:
-    nobody can create a workspace, admit a member, or hand ownership on, and
-    there is no level above it inside the product to repair it from.
+
+async def _assert_org_keeps_admin(
+    session, organization_id, membership_id: uuid.UUID, prospective: list[str] | None,
+) -> None:
+    """Somebody must keep `admin` and `access_all_workspaces`.
+
+    Losing the last of them is not recoverable from inside the product: nobody
+    could admit a member, create access, or reach a new workspace. The platform
+    administrator account is the audited break-glass path, and is not counted.
     """
-    remaining = await session.scalar(
-        select(func.count()).select_from(OrganizationMembership).where(
-            OrganizationMembership.organization_id == organization_id,
-            OrganizationMembership.role == OrgRole.ORG_OWNER,
-            OrganizationMembership.id != membership_id,
-        )
+    rows = (await session.scalars(
+        select(OrganizationMembership).where(
+            OrganizationMembership.organization_id == organization_id)
+    )).all()
+    for row in rows:
+        held = prospective if row.id == membership_id else row.actions
+        if prospective is None and row.id == membership_id:
+            continue
+        actions = org_actions_from(held)
+        if {Action.ADMIN, Action.ACCESS_ALL_WORKSPACES} <= actions:
+            return
+    raise ValidationError(
+        "An organization has to keep at least one person who can administer it "
+        "and reach every workspace. Grant that to somebody else first.",
+        code="LAST_ORG_ADMIN",
     )
-    if not remaining:
-        raise ValidationError(
-            "An organization has to keep at least one Org Owner. Name "
-            "somebody else first.",
-            code="LAST_ORG_OWNER",
-        )
 
 
 @router.get("/organization", response_model=OrganizationSummary)
@@ -88,7 +124,7 @@ async def get_organization(session: SessionDep, ctx: CtxDep) -> OrganizationSumm
     )
     return OrganizationSummary(
         id=organization.id, name=organization.name, slug=organization.slug,
-        role=ctx.org_role.value if ctx.org_role else None,
+        role=None, actions=sorted(a.value for a in ctx.org_actions),
         status=organization.status.value, workspace_count=count or 0,
     )
 
@@ -109,7 +145,7 @@ async def update_organization(
     await session.commit()
     return OrganizationSummary(
         id=organization.id, name=organization.name, slug=organization.slug,
-        role=ctx.org_role.value if ctx.org_role else None,
+        role=None, actions=sorted(a.value for a in ctx.org_actions),
         status=organization.status.value,
     )
 
@@ -135,6 +171,35 @@ async def org_permission_catalog(session: SessionDep, ctx: CtxDep) -> dict:
             code="NO_MEMBER_ADMIN",
         )
     return catalogue()
+
+
+async def _hidden_pipelines_across(session, ctx, workspace_ids) -> set[uuid.UUID]:
+    """Restricted pipelines, across these workspaces, the caller may not see.
+
+    Visible when the caller reaches every workspace, administers members in
+    that workspace, or holds a live grant with `view` on it.
+    """
+    from app.core.db import utcnow
+    from app.models.access import ResourceGrant
+
+    if not workspace_ids or ctx.can_org(Action.ACCESS_ALL_WORKSPACES):
+        return set()
+    seats = await _my_memberships(session, ctx)
+    admin_ws = {ws for ws, m in seats.items()
+                if Action.EDIT in workspace_actions(m.permissions).get(Module.MEMBERS, set())}
+    granted = select(ResourceGrant.resource_id).where(
+        ResourceGrant.resource_type == "PIPELINE",
+        ResourceGrant.principal_type == "user",
+        ResourceGrant.principal_id == ctx.user_id,
+        ResourceGrant.actions.contains(["view"]),
+        or_(ResourceGrant.expires_at.is_(None), ResourceGrant.expires_at > utcnow()),
+    )
+    rows = await session.scalars(select(Pipeline.id).where(
+        Pipeline.workspace_id.in_([w for w in workspace_ids if w not in admin_ws]),
+        Pipeline.access_mode == "restricted",
+        ~Pipeline.id.in_(granted),
+    ))
+    return set(rows.all())
 
 
 @router.get("/organization/overview", response_model=OrganizationOverview)
@@ -166,9 +231,12 @@ async def organization_overview(session: SessionDep, ctx: CtxDep) -> Organizatio
     live_pipeline = Pipeline.status.notin_(
         (PipelineStatus.DELETED, PipelineStatus.DELETE_PENDING)
     )
+    # Restricted pipelines the caller may not see contribute to no count.
+    hidden = await _hidden_pipelines_across(session, ctx, ids)
     pipelines = dict((await session.execute(
         select(Pipeline.workspace_id, func.count())
-        .where(Pipeline.workspace_id.in_(ids), live_pipeline)
+        .where(Pipeline.workspace_id.in_(ids), live_pipeline,
+               resource_access.excluding(Pipeline.id, hidden))
         .group_by(Pipeline.workspace_id)
     )).all())
 
@@ -179,7 +247,8 @@ async def organization_overview(session: SessionDep, ctx: CtxDep) -> Organizatio
             PipelineRun.pipeline_id,
             func.max(PipelineRun.created_at).label("at"),
         )
-        .where(PipelineRun.workspace_id.in_(ids))
+        .where(PipelineRun.workspace_id.in_(ids),
+               resource_access.excluding(PipelineRun.pipeline_id, hidden))
         .group_by(PipelineRun.pipeline_id)
         .subquery()
     )
@@ -205,12 +274,14 @@ async def organization_overview(session: SessionDep, ctx: CtxDep) -> Organizatio
 
     last_run = dict((await session.execute(
         select(PipelineRun.workspace_id, func.max(PipelineRun.created_at))
-        .where(PipelineRun.workspace_id.in_(ids))
+        .where(PipelineRun.workspace_id.in_(ids),
+               resource_access.excluding(PipelineRun.pipeline_id, hidden))
         .group_by(PipelineRun.workspace_id)
     )).all())
 
     mine = await _my_memberships(session, ctx)
-    administers_org = ctx.is_platform_admin or ctx.can_org(Action.ADMIN)
+    administers_org = ctx.can_org(Action.ADMIN)
+    reaches_all = ctx.can_org(Action.ACCESS_ALL_WORKSPACES)
     people = await session.scalar(
         select(func.count()).select_from(OrganizationMembership)
         .where(OrganizationMembership.organization_id == organization_id)
@@ -223,21 +294,21 @@ async def organization_overview(session: SessionDep, ctx: CtxDep) -> Organizatio
         how many it has by reading the home page -- the home page is new, and a
         new page is not a reason for a permission to stop applying.
         """
-        if administers_org:
+        if reaches_all:
             return True
         membership = mine.get(workspace_id)
         if membership is None:
             return False
-        perms = effective(membership.role, membership.permissions)
+        perms = workspace_actions(membership.permissions)
         return Action.VIEW in perms.get(Module.PIPELINES, set())
 
     def may_see_members(workspace_id: uuid.UUID) -> bool:
-        if administers_org:
+        if reaches_all:
             return True
         membership = mine.get(workspace_id)
         if membership is None:
             return False
-        perms = effective(membership.role, membership.permissions)
+        perms = workspace_actions(membership.permissions)
         return Action.VIEW in perms.get(Module.MEMBERS, set())
 
     rows = [
@@ -285,7 +356,7 @@ async def organization_people(session: SessionDep, ctx: CtxDep) -> OrganizationP
         )
     workspaces = [w for w in await _org_workspaces(session, ctx) if w.id in administrable]
     ids = [w.id for w in workspaces]
-    administers_org = ctx.is_platform_admin or ctx.can_org(Action.ADMIN)
+    administers_org = ctx.can_org(Action.ADMIN)
 
     org_rows = {
         m.user_id: m
@@ -309,21 +380,14 @@ async def organization_people(session: SessionDep, ctx: CtxDep) -> OrganizationP
     seats: dict = {}
     for membership in memberships:
         seats.setdefault(membership.user_id, []).append(
-            WorkspaceSeat(
-                workspace_id=membership.workspace_id,
-                membership_id=membership.id,
-                role=membership.role.value,
-                customised=bool(membership.permissions),
-            )
+            _seat(membership)
         )
 
     people = [
         PersonAcrossWorkspaces(
             user_id=user.id, email=user.email, full_name=user.full_name,
             is_active=user.is_active, auth_provider=user.auth_provider,
-            org_role=(
-                org_rows[user.id].role.value if user.id in org_rows else None
-            ),
+            org_actions=list(org_rows[user.id].actions or []) if user.id in org_rows else None,
             org_membership_id=org_rows[user.id].id if user.id in org_rows else None,
             seats=seats.get(user.id, []),
         )
@@ -341,6 +405,16 @@ async def organization_people(session: SessionDep, ctx: CtxDep) -> OrganizationP
             )
             for w in workspaces
         ],
+    )
+
+
+def _seat(membership: Membership) -> WorkspaceSeat:
+    return WorkspaceSeat(
+        workspace_id=membership.workspace_id,
+        membership_id=membership.id,
+        role=membership.role.value if membership.role else None,
+        permissions=serialise(workspace_actions(membership.permissions)),
+        customised=False,
     )
 
 
@@ -370,7 +444,7 @@ async def _reachable_workspaces(session, ctx) -> list[Workspace]:
     having a separate screen per kind of administrator.
     """
     workspaces = await _org_workspaces(session, ctx)
-    if ctx.is_platform_admin or ctx.can_org(Action.ADMIN):
+    if ctx.can_org(Action.ACCESS_ALL_WORKSPACES):
         return workspaces
     mine = await _my_memberships(session, ctx)
     return [w for w in workspaces if w.id in mine]
@@ -388,7 +462,7 @@ async def _administrable(
     see exactly their own.
     """
     workspaces = await _org_workspaces(session, ctx)
-    if ctx.is_platform_admin or ctx.can_org(Action.ADMIN):
+    if ctx.can_org(Action.ACCESS_ALL_WORKSPACES):
         return {w.id: w for w in workspaces}
 
     mine = await _my_memberships(session, ctx)
@@ -397,7 +471,7 @@ async def _administrable(
         membership = mine.get(workspace.id)
         if membership is None:
             continue
-        perms = effective(membership.role, membership.permissions)
+        perms = workspace_actions(membership.permissions)
         if action in perms.get(Module.MEMBERS, set()):
             out[workspace.id] = workspace
     return out
@@ -461,20 +535,20 @@ async def add_person(
     ctx.require_org(Action.ADMIN)
     workspaces = {w.id: w for w in await _org_workspaces(session, ctx)}
 
-    wanted: dict[uuid.UUID, Role] = {}
+    wanted: dict[uuid.UUID, dict] = {}
     if payload.like_user_id is not None:
-        # "Same as An" -- read An's seats rather than asking somebody to
-        # transcribe them, which is where a wrong role comes from.
+        # "Same as An" -- copy An's stored actions rather than asking somebody
+        # to transcribe them.
         for workspace_id, membership in (
             await _seats_of(session, payload.like_user_id, list(workspaces))
         ).items():
-            wanted[workspace_id] = membership.role
+            wanted[workspace_id] = member_service.complete_map(membership.permissions)
     for seat in payload.seats:
         if seat.workspace_id not in workspaces:
             raise ValidationError("No such workspace.", code="WORKSPACE_NOT_FOUND")
-        wanted[seat.workspace_id] = member_service.parse_assignable_role(seat.role)
+        wanted[seat.workspace_id] = member_service.seat_map(seat.role, seat.permissions)
 
-    org_role = _parse_org_role(payload.org_role)
+    org_actions = _org_actions(payload.org_actions, payload.org_role)
     user = await member_service.ensure_user(
         session, email=payload.email, full_name=payload.full_name,
         password=payload.password,
@@ -487,16 +561,17 @@ async def add_person(
         )
     )
     if existing_org is None:
+        _assert_may_grant_org(ctx, user.id, [], org_actions)
         session.add(OrganizationMembership(
-            organization_id=_org_id(ctx), user_id=user.id, role=org_role,
+            organization_id=_org_id(ctx), user_id=user.id, role=None, actions=org_actions,
         ))
-    for workspace_id, role in wanted.items():
-        await member_service.grant_seat(session, ctx, workspace_id, user, role)
+    for workspace_id, permissions in wanted.items():
+        await member_service.grant_seat(session, ctx, workspace_id, user, permissions)
 
     await audit.record(
         session, ctx, "org.person.added", resource_type="USER",
         resource_id=user.id, resource_name=user.email,
-        after={"org_role": org_role.value,
+        after={"org_actions": org_actions,
                "workspaces": [workspaces[i].name for i in wanted]},
     )
     await session.commit()
@@ -520,6 +595,28 @@ async def person_detail(
             code="NO_MEMBER_ADMIN",
         )
     return await _person_view(session, ctx, user_id)
+
+
+@router.get("/organization/people/{user_id}/resource-grants")
+async def person_resource_grants(
+    user_id: uuid.UUID, session: SessionDep, ctx: CtxDep
+) -> list[dict]:
+    """Every per-resource grant one person holds, in the workspaces whose
+    members the caller administers -- the "Resource" column of the person page."""
+    from app.services import resource_access
+
+    # `edit`: these rows name restricted resources, which only a workspace
+    # administrator (members: edit) may see.
+    administrable = await _administrable(session, ctx, Action.EDIT)
+    if not administrable:
+        raise ForbiddenError("You do not manage members in any workspace.",
+                             code="NO_MEMBER_ADMIN")
+    out: list[dict] = []
+    for workspace in administrable.values():
+        for grant in await resource_access.grants_of_user(session, ctx, workspace.id, user_id):
+            out.append({**grant, "workspace_id": str(workspace.id),
+                        "workspace_name": workspace.name})
+    return out
 
 
 @router.post(
@@ -549,20 +646,19 @@ async def copy_access(
 
     for workspace_id, source in source_seats.items():
         current = target_seats.get(workspace_id)
+        wanted = member_service.complete_map(source.permissions)
         if current is None:
-            await member_service.grant_seat(
-                session, ctx, workspace_id, target, source.role, source.permissions,
-            )
+            await member_service.grant_seat(session, ctx, workspace_id, target, wanted)
             changes.append(AccessChange(
                 workspace_id=workspace_id, workspace_name=workspaces[workspace_id].name,
-                action="granted", role=source.role.value,
+                action="granted",
             ))
-        elif current.role != source.role or current.permissions != source.permissions:
-            current.role = source.role
-            current.permissions = source.permissions
+        elif member_service.complete_map(current.permissions) != wanted:
+            await member_service.update(
+                session, ctx, workspace_id, current, MemberRoleUpdate(permissions=wanted))
             changes.append(AccessChange(
                 workspace_id=workspace_id, workspace_name=workspaces[workspace_id].name,
-                action="changed", role=source.role.value,
+                action="changed",
             ))
 
     if payload.mode == "match":
@@ -612,7 +708,7 @@ async def offboard_person(
         await member_service.remove(session, ctx, workspace_id, membership)
         changes.append(AccessChange(
             workspace_id=workspace_id, workspace_name=workspaces[workspace_id].name,
-            action="removed", role=membership.role.value,
+            action="removed",
         ))
 
     org_membership = await session.scalar(
@@ -622,8 +718,8 @@ async def offboard_person(
         )
     )
     if org_membership is not None:
-        if org_membership.role is OrgRole.ORG_OWNER:
-            await _assert_not_last_org_owner(session, _org_id(ctx), org_membership.id)
+        _assert_may_grant_org(ctx, user_id, list(org_membership.actions or []), [])
+        await _assert_org_keeps_admin(session, _org_id(ctx), org_membership.id, None)
         await session.delete(org_membership)
 
     # Only when this was their last organisation. An account that still belongs
@@ -668,17 +764,9 @@ async def _person_view(session, ctx, user_id: uuid.UUID) -> PersonAcrossWorkspac
     return PersonAcrossWorkspaces(
         user_id=user.id, email=user.email, full_name=user.full_name,
         is_active=user.is_active, auth_provider=user.auth_provider,
-        org_role=org_membership.role.value if org_membership else None,
+        org_actions=list(org_membership.actions or []) if org_membership else None,
         org_membership_id=org_membership.id if org_membership else None,
-        seats=[
-            WorkspaceSeat(
-                workspace_id=membership.workspace_id,
-                membership_id=membership.id,
-                role=membership.role.value,
-                customised=bool(membership.permissions),
-            )
-            for membership in seats.values()
-        ],
+        seats=[_seat(membership) for membership in seats.values()],
     )
 
 
@@ -696,12 +784,12 @@ async def list_workspaces(session: SessionDep, ctx: CtxDep) -> list[WorkspaceSum
         .order_by(Workspace.name)
     )).all()
     mine = {
-        m.workspace_id: m.role
+        m.workspace_id: m
         for m in (await session.scalars(
             select(Membership).where(Membership.user_id == ctx.user_id)
         )).all()
     }
-    reaches_all = ctx.can_org(Action.ADMIN)
+    reaches_all = ctx.can_org(Action.ACCESS_ALL_WORKSPACES)
     # One query for every workspace rather than one per row: the number is the
     # first thing somebody looks at on this screen, and fetching it per row is
     # how a list of eight workspaces becomes nine round trips.
@@ -713,8 +801,7 @@ async def list_workspaces(session: SessionDep, ctx: CtxDep) -> list[WorkspaceSum
     return [
         WorkspaceSummary(
             id=w.id, name=w.name, slug=w.slug,
-            role=(Role.OWNER.value if reaches_all else
-                  (mine[w.id].value if w.id in mine else None)),
+            role=None,
             timezone=w.timezone, status=w.status.value,
             member_count=counts.get(w.id, 0),
             via_organization=reaches_all and w.id not in mine,
@@ -746,14 +833,15 @@ async def create_workspace(
     # The creator gets an explicit membership as well as their organisation
     # grant. Without it, handing the organisation to somebody else later would
     # silently take this workspace away from the person who built it.
-    session.add(Membership(workspace_id=workspace.id, user_id=ctx.user_id, role=Role.OWNER))
+    session.add(Membership(workspace_id=workspace.id, user_id=ctx.user_id, role=None,
+                           permissions=serialise(full_workspace())))
     await audit.record(session, ctx, "workspace.created", resource_type="WORKSPACE",
                        resource_id=workspace.id, resource_name=workspace.name,
                        after={"slug": slug})
     await session.commit()
     return WorkspaceSummary(
         id=workspace.id, name=workspace.name, slug=workspace.slug,
-        role=Role.OWNER.value, timezone=workspace.timezone, status=workspace.status.value,
+        role=None, timezone=workspace.timezone, status=workspace.status.value,
     )
 
 
@@ -948,6 +1036,14 @@ async def delete_workspace(
     return Response(status_code=204)
 
 
+def _org_member_view(membership: OrganizationMembership, user: User) -> OrgMemberView:
+    return OrgMemberView(
+        id=membership.id, user_id=user.id, email=user.email, full_name=user.full_name,
+        role=membership.role.value if membership.role else None,
+        actions=list(membership.actions or []), created_at=membership.created_at,
+    )
+
+
 @router.get("/organization/members", response_model=list[OrgMemberView])
 async def list_org_members(session: SessionDep, ctx: CtxDep) -> list[OrgMemberView]:
     ctx.require_org(Action.VIEW)
@@ -960,10 +1056,7 @@ async def list_org_members(session: SessionDep, ctx: CtxDep) -> list[OrgMemberVi
         user = await session.get(User, membership.user_id)
         if user is None:
             continue
-        out.append(OrgMemberView(
-            id=membership.id, user_id=user.id, email=user.email, full_name=user.full_name,
-            role=membership.role.value, created_at=membership.created_at,
-        ))
+        out.append(_org_member_view(membership, user))
     out.sort(key=lambda m: m.full_name.lower())
     return out
 
@@ -973,7 +1066,7 @@ async def invite_org_member(
     payload: OrgMemberInvite, session: SessionDep, ctx: CtxDep
 ) -> OrgMemberView:
     ctx.require_org(Action.ADMIN)
-    role = _parse_org_role(payload.role)
+    actions = _org_actions(payload.actions, payload.role)
     problems = password_problems(payload.password)
     if problems:
         raise ValidationError(" ".join(problems), code="PASSWORD_REQUIREMENTS_UNMET")
@@ -1002,19 +1095,17 @@ async def invite_org_member(
             code="ALREADY_ORG_MEMBER",
         )
 
+    _assert_may_grant_org(ctx, user.id, [], actions)
     membership = OrganizationMembership(
-        organization_id=organization_id, user_id=user.id, role=role
+        organization_id=organization_id, user_id=user.id, role=None, actions=actions,
     )
     session.add(membership)
     await session.flush()
     await audit.record(session, ctx, "organization.member.invited", resource_type="ORG_MEMBER",
                        resource_id=user.id, resource_name=user.email,
-                       after={"role": role.value})
+                       after={"actions": actions})
     await session.commit()
-    return OrgMemberView(
-        id=membership.id, user_id=user.id, email=user.email, full_name=user.full_name,
-        role=role.value, created_at=membership.created_at,
-    )
+    return _org_member_view(membership, user)
 
 
 @router.patch("/organization/members/{member_id}", response_model=OrgMemberView)
@@ -1033,30 +1124,19 @@ async def update_org_member_role(
         raise ValidationError(
             "No such organization member.", code="ORG_MEMBER_NOT_FOUND",
         )
-    role = _parse_org_role(payload.role)
+    after = _org_actions(payload.actions, payload.role)
+    before = list(membership.actions or [])
+    _assert_may_grant_org(ctx, membership.user_id, before, after)
+    await _assert_org_keeps_admin(session, organization_id, membership.id, after)
 
-    # An ORG_ADMIN may not mint an owner, nor demote one: that is the boundary
-    # between running the organisation and owning it.
-    if not ctx.can_org(Action.DELETE) and OrgRole.ORG_OWNER in (role, membership.role):
-        raise ForbiddenError(
-            "Only an Org Owner can change the Org Owner role.",
-            code="ORG_OWNER_ROLE_RESTRICTED",
-        )
-    if membership.role is OrgRole.ORG_OWNER and role is not OrgRole.ORG_OWNER:
-        await _assert_not_last_org_owner(session, organization_id, membership.id)
-
-    before = membership.role.value
-    membership.role = role
+    membership.actions = after
     user = await session.get(User, membership.user_id)
-    await audit.record(session, ctx, "organization.member.role_changed",
+    await audit.record(session, ctx, "organization.member.actions_changed",
                        resource_type="ORG_MEMBER", resource_id=membership.user_id,
                        resource_name=user.email if user else None,
-                       before={"role": before}, after={"role": role.value})
+                       before={"actions": before}, after={"actions": after})
     await session.commit()
-    return OrgMemberView(
-        id=membership.id, user_id=user.id, email=user.email, full_name=user.full_name,
-        role=role.value, created_at=membership.created_at,
-    )
+    return _org_member_view(membership, user)
 
 
 @router.delete("/organization/members/{member_id}", status_code=204)
@@ -1078,16 +1158,12 @@ async def remove_org_member(
             "You cannot remove yourself from the organization.",
             code="CANNOT_REMOVE_SELF_ORG",
         )
-    if membership.role is OrgRole.ORG_OWNER:
-        if not ctx.can_org(Action.DELETE):
-            raise ForbiddenError(
-                "Only an Org Owner can remove another Org Owner.",
-                code="ORG_OWNER_REMOVAL_RESTRICTED",
-            )
-        await _assert_not_last_org_owner(session, organization_id, membership.id)
+    _assert_may_grant_org(ctx, membership.user_id, list(membership.actions or []), [])
+    await _assert_org_keeps_admin(session, organization_id, membership.id, None)
 
     await audit.record(session, ctx, "organization.member.removed", resource_type="ORG_MEMBER",
-                       resource_id=membership.user_id)
+                       resource_id=membership.user_id,
+                       before={"actions": list(membership.actions or [])})
     await session.delete(membership)
     await session.commit()
     return Response(status_code=204)

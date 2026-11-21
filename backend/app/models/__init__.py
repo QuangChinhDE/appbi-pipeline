@@ -2,6 +2,7 @@
 
 import importlib
 
+from app.models.access import ResourceGrant
 from app.models.builder import (
     BuilderAIChangeSet, BuilderAIMessage, BuilderAIPlan, BuilderAISession,
     BuilderAISource, BuilderAIToolEvent, BuilderProject, BuilderTestRun,
@@ -50,7 +51,7 @@ __all__ = [
     "EngineMapping", "Membership", "Notification", "Operation", "Pipeline", "PipelineRun",
     "PipelineStream", "PipelineStreamStat", "RunAttempt", "SchemaSnapshot", "SecretRecord",
     "Source", "User", "Workspace",
-    "Organization",
+    "Organization", "ResourceGrant",
     "OrganizationMembership", "register_transform_tables",
     # Re-exported models that were absent from __all__ and so looked unused.
     "OAuthGrant", "EngineOperation", "EngineOperationState",

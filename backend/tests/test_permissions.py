@@ -36,6 +36,8 @@ from app.core.permissions import (
     level_actions,
     level_of,
     levels_for,
+    materialise_org,
+    org_actions_from,
     org_allowed,
     org_permissions,
     org_require,
@@ -374,7 +376,9 @@ def test_require_refuses_and_says_why() -> None:
     details = caught.value.details
     assert details["module"] == "pipelines"
     assert details["action"] == "delete"
-    assert details["role"] == "ANALYST"
+    # No role in the refusal: since roles stopped deciding anything, naming
+    # one would explain the denial with something the gate never read.
+    assert "role" not in details
 
 
 # ── organisation axis ──────────────────────────────────────────────────────
@@ -390,9 +394,14 @@ def test_org_matrix_is_a_ladder() -> None:
 def test_only_org_owner_may_delete() -> None:
     """`delete` is what separates owning the organisation from running it: it
     gates every operation on an ORG_OWNER."""
-    assert org_allowed(OrgRole.ORG_OWNER, Action.DELETE)
-    assert not org_allowed(OrgRole.ORG_ADMIN, Action.DELETE)
-    assert not org_allowed(OrgRole.ORG_MEMBER, Action.DELETE)
+    # Organisation authority is a stored action set now; the old roles survive
+    # only as the templates the migration materialised them from.
+    def held(role):
+        return org_actions_from(materialise_org(role))
+
+    assert org_allowed(held(OrgRole.ORG_OWNER), Action.DELETE)
+    assert not org_allowed(held(OrgRole.ORG_ADMIN), Action.DELETE)
+    assert not org_allowed(held(OrgRole.ORG_MEMBER), Action.DELETE)
 
 
 def test_plain_org_member_reaches_no_workspace_implicitly() -> None:
@@ -414,6 +423,8 @@ def test_no_org_role_means_no_org_authority() -> None:
 
 
 def test_org_member_may_look_but_not_act() -> None:
-    assert org_allowed(OrgRole.ORG_MEMBER, Action.VIEW)
-    for action in (Action.CREATE, Action.EDIT, Action.DELETE, Action.ADMIN):
-        assert not org_allowed(OrgRole.ORG_MEMBER, action), action.value
+    member = org_actions_from(materialise_org(OrgRole.ORG_MEMBER))
+    assert org_allowed(member, Action.VIEW)
+    for action in (Action.CREATE, Action.EDIT, Action.DELETE, Action.ADMIN,
+                   Action.ACCESS_ALL_WORKSPACES):
+        assert not org_allowed(member, action), action.value

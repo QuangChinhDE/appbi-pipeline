@@ -20,7 +20,7 @@ from app.models.enums import (
 from app.models.integration import Pipeline
 from app.models.ops import AlertRule, Notification
 from app.models.run import PipelineRun
-from app.services import audit
+from app.services import audit, resource_access
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +109,12 @@ async def list_notifications(
     session: AsyncSession, ctx: RequestContext, *, status: str | None = None, limit: int = 50
 ) -> list[Notification]:
     ctx.require(Module.ALERTS, Action.VIEW)
-    stmt = select(Notification).where(Notification.workspace_id == ctx.workspace_id)
+    stmt = select(Notification).where(
+        Notification.workspace_id == ctx.workspace_id,
+        # An alert about a restricted pipeline names it; hide it from anyone
+        # who may not see that pipeline.
+        resource_access.excluding(Notification.resource_id, await _hidden(session, ctx)),
+    )
     if status:
         stmt = stmt.where(
             Notification.status == as_enum(status, NotificationStatus, field="status")
@@ -119,11 +124,18 @@ async def list_notifications(
     )).all())
 
 
-async def unread_count(session: AsyncSession, workspace_id: uuid.UUID) -> int:
+async def _hidden(session: AsyncSession, ctx: RequestContext) -> set[uuid.UUID]:
+    return set().union(*(await resource_access.hidden_all(session, ctx)).values())
+
+
+async def unread_count(session: AsyncSession, workspace_id: uuid.UUID,
+                       ctx: RequestContext | None = None) -> int:
+    hidden = await _hidden(session, ctx) if ctx is not None else set()
     return await session.scalar(
         select(func.count()).select_from(Notification).where(
             Notification.workspace_id == workspace_id,
             Notification.status == NotificationStatus.NEW,
+            resource_access.excluding(Notification.resource_id, hidden),
         )
     ) or 0
 

@@ -217,7 +217,9 @@ async def _find(
         PipelineRun.id == run_id, PipelineRun.workspace_id == ctx.workspace_id,
     ))
     if pipeline_run is not None:
-        return "PIPELINE", pipeline_run
+        # The service applies the pipeline's visibility: a run of a restricted
+        # pipeline the caller may not see is a 404, like the pipeline itself.
+        return "PIPELINE", await run_service.get(session, ctx, run_id)
     transform_run = await session.scalar(select(TransformInvocation).where(
         TransformInvocation.id == run_id,
         TransformInvocation.workspace_id == ctx.workspace_id,

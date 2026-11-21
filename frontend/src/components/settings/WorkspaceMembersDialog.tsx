@@ -23,11 +23,20 @@ import { Button } from '@/components/ui/Button';
 import { Input, Label, Select } from '@/components/ui/Input';
 import { EmptyState, TableSkeleton } from '@/components/ui/Feedback';
 import { Modal } from '@/components/ui/Modal';
+import { SeatSummary } from '@/components/settings/AccessParts';
 import type { WorkspaceSummary } from '@/lib/types';
+import Link from 'next/link';
 
-// Most to least authority, so the picker reads as a ladder. PLATFORM_ADMIN is
-// an account property rather than a seat, so it is not on offer.
-const ROLE_IDS = ['OWNER', 'DATA_ADMIN', 'CONNECTOR_DEV', 'OPERATOR', 'ANALYST', 'AUDITOR'];
+/** "Start from" templates for a new seat. A template fills the seat once; the
+ *  person page tunes its checkboxes. Literal keys for the i18n check. */
+const TEMPLATE_KEYS: Record<string, string> = {
+  ANALYST: 'template.ANALYST',
+  OPERATOR: 'template.OPERATOR',
+  DATA_ADMIN: 'template.DATA_ADMIN',
+  CONNECTOR_DEV: 'template.CONNECTOR_DEV',
+  AUDITOR: 'template.AUDITOR',
+  OWNER: 'template.OWNER',
+};
 
 export function WorkspaceMembersDialog({
   workspace, open, onClose, onChanged,
@@ -71,13 +80,6 @@ export function WorkspaceMembersDialog({
       setDraft({ email: '', full_name: '', role: 'ANALYST', password: '' });
       toastSuccess(t('org.seatGranted'));
     },
-    onError: (caught) => toastError(caught),
-  });
-
-  const changeRole = useMutation({
-    mutationFn: ({ id, role }: { id: string; role: string }) =>
-      organizationApi.updateWorkspaceMember(workspaceId, id, { role }),
-    onSuccess: () => { refresh(); toastSuccess(t('settings.roleUpdated')); },
     onError: (caught) => toastError(caught),
   });
 
@@ -125,11 +127,13 @@ export function WorkspaceMembersDialog({
                        onChange={(e) => setDraft({ ...draft, full_name: e.target.value })} />
               </div>
               <div>
-                <Label htmlFor="seat-role">{t('settings.colRole')}</Label>
+                <Label htmlFor="seat-role" hint={t('template.addHint')}>
+                  {t('template.fillFrom')}
+                </Label>
                 <Select id="seat-role" value={draft.role}
                         onChange={(e) => setDraft({ ...draft, role: e.target.value })}>
-                  {ROLE_IDS.map((id) => (
-                    <option key={id} value={id}>{t(`role.${id}`)}</option>
+                  {Object.entries(TEMPLATE_KEYS).map(([id, key]) => (
+                    <option key={id} value={id}>{t(key)}</option>
                   ))}
                 </Select>
               </div>
@@ -170,7 +174,7 @@ export function WorkspaceMembersDialog({
                       {t('settings.colUser')}
                     </th>
                     <th scope="col" className="w-48 px-3 py-2 font-emphasis">
-                      {t('settings.colRole')}
+                      {t('access.colActions')}
                     </th>
                     <th scope="col" className="w-10 px-2 py-2" />
                   </tr>
@@ -185,26 +189,10 @@ export function WorkspaceMembersDialog({
                         <span className="text-tiny text-text-quaternary">{member.email}</span>
                       </td>
                       <td className="px-3 py-2">
-                        <Select
-                          size="sm"
-                          className="w-44"
-                          value={member.role}
-                          aria-label={t('settings.roleLabelFor', { name: member.full_name })}
-                          onChange={(event) =>
-                            changeRole.mutate({ id: member.id, role: event.target.value })}
-                        >
-                          {ROLE_IDS.map((id) => (
-                            <option key={id} value={id}>{t(`role.${id}`)}</option>
-                          ))}
-                        </Select>
-                        {/* Fine-tuning a map belongs on the workspace's own
-                            members screen, where the whole editor lives. This
-                            says so rather than offering half of it. */}
-                        {member.customised && (
-                          <p className="mt-0.5 text-tiny text-text-quaternary">
-                            {t('settings.roleEdited')}
-                          </p>
-                        )}
+                        <Link href={`/admin/people/${member.user_id}`}
+                              className="block rounded hover:bg-surface-2">
+                          <SeatSummary map={member.permissions} total={10} />
+                        </Link>
                       </td>
                       <td className="px-2 py-2 text-right">
                         <Button

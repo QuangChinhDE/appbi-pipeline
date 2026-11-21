@@ -16,7 +16,8 @@ from app.core.db import utcnow
 from app.core.errors import ForbiddenError, UnauthorizedError, ValidationError
 from app.core import google_identity
 from app.core.permissions import (
-    Action, Module, OrgRole, Role, catalogue, effective, level_of, org_permissions, serialise,
+    Action, Module, catalogue, level_of, org_actions_from, org_permissions, serialise,
+    workspace_actions,
 )
 from app.core.security import (
     decode_session_token,
@@ -323,60 +324,52 @@ async def _current_user_payload(session, user: User, workspace_id) -> CurrentUse
     accesses = await access.reachable(session, user)
     summaries: list[WorkspaceSummary] = []
     active: WorkspaceSummary | None = None
-    role: Role | None = None
-    overrides: dict | None = None
+    stored: dict | None = None
     for entry in accesses:
         workspace = entry.workspace
         summary = WorkspaceSummary(
             id=workspace.id, name=workspace.name, slug=workspace.slug,
-            role=entry.role.value, timezone=workspace.timezone,
+            role=entry.role.value if entry.role else None, timezone=workspace.timezone,
             status=workspace.status.value, via_organization=entry.via_organization,
         )
         summaries.append(summary)
         if workspace.id == workspace_id:
             active = summary
-            role = entry.role
-            overrides = entry.permissions
+            stored = entry.permissions
     if active is None and summaries:
         active = summaries[0]
-        role = Role(active.role)
-        overrides = next(
-            (a.permissions for a in accesses if a.workspace.id == active.id), None
-        )
-
-    role_here = Role.PLATFORM_ADMIN if user.is_platform_admin else (role or Role.ANALYST)
-    # The same resolver the gate uses. The browser being told one thing and the
-    # endpoint deciding another is the failure this replaces: a menu item that
-    # appears, a page that opens, and a 403 behind it.
-    resolved = effective(
-        role_here, overrides, is_platform_admin=user.is_platform_admin,
-    )
+        stored = next((a.permissions for a in accesses if a.workspace.id == active.id), None)
 
     # Prefer the organisation that owns the workspace being used; fall back to
     # the account's own, so a platform admin with no membership still sees one.
-    org_role = None
+    org_actions: list[str] = []
     organization = None
     if active is not None:
         workspace = next(a.workspace for a in accesses if a.workspace.id == active.id)
         organization = await session.get(Organization, workspace.organization_id)
-        org_role = await access.org_role_of(session, user, workspace.organization_id)
+        org_actions = await access.org_actions_of(session, user, workspace.organization_id)
     if organization is None:
-        organization, org_role = await access.primary_organization(session, user)
+        organization, org_actions = await access.primary_organization(session, user)
+    held_org = org_actions_from(org_actions, is_platform_admin=user.is_platform_admin)
+
+    # The same resolver the gate uses. The browser being told one thing and the
+    # endpoint deciding another is the failure this replaces.
+    resolved = workspace_actions(
+        stored, is_platform_admin=user.is_platform_admin, org_actions=held_org,
+    )
 
     return CurrentUser(
         id=user.id, email=user.email, full_name=user.full_name, locale=user.locale,
         is_platform_admin=user.is_platform_admin, workspace=active, workspaces=summaries,
-        role=role_here.value, permissions=serialise(resolved),
+        role=active.role if active else None, permissions=serialise(resolved),
         levels={m.value: level_of(m, resolved.get(m, set())) for m in Module},
         organization=(
             OrganizationSummary(
                 id=organization.id, name=organization.name, slug=organization.slug,
-                role=org_role.value if org_role else None,
-                status=organization.status.value,
+                role=None, status=organization.status.value,
             ) if organization is not None else None
         ),
-        organization_permissions=org_permissions(org_role) if not user.is_platform_admin
-        else org_permissions(OrgRole.ORG_OWNER),
+        organization_permissions=org_permissions(held_org),
         password_change_required=user.password_change_required,
         engine_capabilities=EngineCapabilities(
             destination_naming=settings.supports_destination_naming,
@@ -444,7 +437,7 @@ async def get_workspace(session: SessionDep, ctx: CtxDep) -> WorkspaceSummary:
     ctx.require(Module.SETTINGS, Action.VIEW)
     workspace = await session.get(Workspace, ctx.workspace_id)
     return WorkspaceSummary(
-        id=workspace.id, name=workspace.name, slug=workspace.slug, role=ctx.role.value,
+        id=workspace.id, name=workspace.name, slug=workspace.slug, role=ctx.role.value if ctx.role else None,
         timezone=workspace.timezone, status=workspace.status.value,
     )
 

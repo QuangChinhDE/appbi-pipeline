@@ -1,35 +1,37 @@
 'use client';
 
 /**
- * One person: everywhere they can go, and the two actions that change it.
+ * One person, as User x Scope x Resource x Action.
  *
- * The grid is for reading — forty people at a glance. This is for acting on
- * one of them, which is a different job and was previously spread across every
- * workspace they belonged to. The two verbs here are the ones an administrator
- * actually performs: make this person's access match somebody else's, and take
- * it all away.
+ *   Organisation -- which organisation actions they hold
+ *   Workspace    -- per workspace, which module actions (or no seat)
+ *   Resource     -- per pipeline / source / destination grants they hold
+ *
+ * No role is chosen anywhere. A template can fill a workspace's checkboxes in
+ * one click, and then the checkboxes are the answer.
  */
 
 import * as React from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Copy, SlidersHorizontal, UserMinus } from 'lucide-react';
+import { ArrowLeft, Copy, Lock, Plus, SlidersHorizontal, UserMinus, X } from 'lucide-react';
 
 import { organizationApi } from '@/lib/api';
-import { useCurrentUser, useWorkspaceSwitch } from '@/hooks/use-current-user';
+import { useCurrentUser } from '@/hooks/use-current-user';
 import { toastError, toastSuccess } from '@/hooks/use-toast';
 import { useI18n } from '@/providers/LanguageProvider';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Label, Select } from '@/components/ui/Input';
+import { Input, Label, Select } from '@/components/ui/Input';
 import { ConfirmDialog, Modal } from '@/components/ui/Modal';
 import { CardSkeleton, EmptyState, ErrorState } from '@/components/ui/Feedback';
 import { Card } from '@/components/layout/PageLayout';
 import { PermissionEditor } from '@/components/settings/PermissionEditor';
+import {
+  OrgActionsEditor, SeatSummary, TemplateSelect,
+} from '@/components/settings/AccessParts';
 import type { AccessChange, PermissionMap } from '@/lib/types';
-
-const ROLE_IDS = ['OWNER', 'DATA_ADMIN', 'CONNECTOR_DEV', 'OPERATOR', 'ANALYST', 'AUDITOR'];
 
 export default function AdminPersonPage() {
   const { t, tf } = useI18n();
@@ -37,7 +39,6 @@ export default function AdminPersonPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { data: me } = useCurrentUser();
-  const switchWorkspace = useWorkspaceSwitch();
 
   const userId = params.id;
   const isMe = userId === me?.id;
@@ -46,77 +47,62 @@ export default function AdminPersonPage() {
     queryKey: ['org-person', userId],
     queryFn: () => organizationApi.person(userId),
   });
-  const everybody = useQuery({
-    queryKey: ['org-people'],
-    queryFn: organizationApi.people,
-  });
-  // Modules, actions and presets. Served rather than compiled in, so the
-  // editor cannot come to offer something the API will refuse.
+  const everybody = useQuery({ queryKey: ['org-people'], queryFn: organizationApi.people });
   const catalog = useQuery({
     queryKey: ['permission-catalog'],
     queryFn: organizationApi.permissionCatalog,
     staleTime: 10 * 60 * 1000,
   });
-  // The resolved permission map lives on the workspace's member rows, not on
-  // the seat, so the editor opens with what the gate will actually use. Up
-  // here with the other hooks: below the early returns it ran in a different
-  // order on the render that returns early, which React reads as a different
-  // component.
-  const workspaceIds = (everybody.data?.workspaces ?? []).map((w) => w.id);
-  const memberLists = useQuery({
-    queryKey: ['org-member-maps', workspaceIds.join(',')],
-    enabled: workspaceIds.length > 0,
-    queryFn: async () => {
-      const pairs = await Promise.all(workspaceIds.map(async (id) => [
-        id, await organizationApi.workspaceMembers(id),
-      ] as const));
-      return Object.fromEntries(pairs);
-    },
+  const grants = useQuery({
+    queryKey: ['org-person-grants', userId],
+    queryFn: () => organizationApi.resourceGrants(userId),
   });
 
   const [copyFrom, setCopyFrom] = React.useState('');
   const [copyOpen, setCopyOpen] = React.useState(false);
   const [offboarding, setOffboarding] = React.useState(false);
-  // What the last action actually did. Shown rather than assumed, because
-  // "removed" and "removed from the two I remembered" look the same otherwise.
   const [report, setReport] = React.useState<AccessChange[] | null>(null);
-  // Which workspace's permission map is open, and what it currently says.
-  // Tuning used to mean switching the session into that workspace and
-  // finding its members screen; the console edits it in place now.
   const [tuning, setTuning] = React.useState<{
-    workspaceId: string; membershipId: string; name: string; role: string;
+    workspaceId: string; membershipId: string | null; name: string;
   } | null>(null);
   const [draft, setDraft] = React.useState<PermissionMap>({});
+  const [removing, setRemoving] = React.useState<{ workspaceId: string; memberId: string;
+    name: string } | null>(null);
+  const [orgDraft, setOrgDraft] = React.useState<string[] | null>(null);
+  const [grantFilter, setGrantFilter] = React.useState('');
 
   const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ['org-person', userId] });
-    queryClient.invalidateQueries({ queryKey: ['org-people'] });
-    queryClient.invalidateQueries({ queryKey: ['org-overview'] });
-    queryClient.invalidateQueries({ queryKey: ['org-workspaces'] });
+    for (const key of [['org-person', userId], ['org-people'], ['org-overview'],
+                       ['org-workspaces'], ['org-person-grants', userId]]) {
+      queryClient.invalidateQueries({ queryKey: key });
+    }
   };
 
-  const setSeat = useMutation({
-    mutationFn: async (change: { workspaceId: string; memberId: string | null; role: string }) => {
-      if (!change.role) {
-        if (change.memberId) {
-          await organizationApi.removeWorkspaceMember(change.workspaceId, change.memberId);
-        }
-        return;
-      }
-      if (change.memberId) {
+  const saveSeat = useMutation({
+    mutationFn: async () => {
+      if (tuning!.membershipId) {
         await organizationApi.updateWorkspaceMember(
-          change.workspaceId, change.memberId, { role: change.role },
-        );
+          tuning!.workspaceId, tuning!.membershipId, { permissions: draft });
         return;
       }
-      await organizationApi.addWorkspaceMember(change.workspaceId, {
-        email: person.data!.email,
-        full_name: person.data!.full_name,
-        role: change.role,
+      await organizationApi.addWorkspaceMember(tuning!.workspaceId, {
+        email: person.data!.email, full_name: person.data!.full_name, permissions: draft,
       });
     },
-    onSuccess: () => { invalidate(); toastSuccess(t('admin.seatSaved')); },
-    onError: (caught) => { invalidate(); toastError(caught); },
+    onSuccess: () => { invalidate(); setTuning(null); toastSuccess(t('settings.permissionsUpdated')); },
+    onError: (caught) => toastError(caught),
+  });
+
+  const removeSeat = useMutation({
+    mutationFn: () => organizationApi.removeWorkspaceMember(removing!.workspaceId, removing!.memberId),
+    onSuccess: () => { invalidate(); setRemoving(null); toastSuccess(t('admin.seatSaved')); },
+    onError: (caught) => { setRemoving(null); toastError(caught); },
+  });
+
+  const saveOrg = useMutation({
+    mutationFn: () => organizationApi.updateOrgActions(person.data!.org_membership_id!, orgDraft!),
+    onSuccess: () => { invalidate(); setOrgDraft(null); toastSuccess(t('access.saved')); },
+    onError: (caught) => toastError(caught),
   });
 
   const copy = useMutation({
@@ -127,18 +113,6 @@ export default function AdminPersonPage() {
       setCopyFrom('');
       setReport(result.changes);
       toastSuccess(t('admin.accessCopied', { n: result.changes.length }));
-    },
-    onError: (caught) => toastError(caught),
-  });
-
-  const savePermissions = useMutation({
-    mutationFn: () => organizationApi.updateWorkspaceMember(
-      tuning!.workspaceId, tuning!.membershipId, { permissions: draft },
-    ),
-    onSuccess: () => {
-      invalidate();
-      setTuning(null);
-      toastSuccess(t('settings.permissionsUpdated'));
     },
     onError: (caught) => toastError(caught),
   });
@@ -158,27 +132,30 @@ export default function AdminPersonPage() {
 
   if (person.error) {
     return (
-      <ErrorState
-        title={t('common.errorTitle')}
-        message={(person.error as Error).message}
-        onRetry={() => person.refetch()}
-      />
+      <ErrorState title={t('common.errorTitle')} message={(person.error as Error).message}
+                  onRetry={() => person.refetch()} />
     );
   }
   if (person.isLoading || !person.data) return <CardSkeleton count={3} />;
 
   const data = person.data;
   const workspaces = everybody.data?.workspaces ?? [];
-  const members = memberLists.data ?? {};
   const models = (everybody.data?.people ?? [])
     .filter((candidate) => candidate.user_id !== userId && candidate.seats.length > 0);
+  const moduleCount = catalog.data?.modules.length ?? 10;
+  const myOrg = new Set(me?.organization_permissions ?? []);
+  const orgValue = orgDraft ?? data.org_actions ?? [];
+  const needle = grantFilter.trim().toLowerCase();
+  const visibleGrants = (grants.data ?? []).filter((g) => !needle
+    || g.resource_name.toLowerCase().includes(needle)
+    || g.workspace_name.toLowerCase().includes(needle)
+    || g.resource_type.toLowerCase().includes(needle)
+    || g.effective_actions.some((a) => a.includes(needle)));
 
   return (
     <div className="space-y-4">
-      <Link
-        href="/admin/people"
-        className="-ml-1 inline-flex items-center gap-1 rounded px-1 py-1 text-caption text-text-tertiary transition-colors hover:text-text-primary"
-      >
+      <Link href="/admin/people"
+            className="-ml-1 inline-flex items-center gap-1 rounded px-1 py-1 text-caption text-text-tertiary transition-colors hover:text-text-primary">
         <ArrowLeft className="h-3.5 w-3.5" />
         {t('admin.people')}
       </Link>
@@ -188,21 +165,13 @@ export default function AdminPersonPage() {
           <h1 className="flex flex-wrap items-center gap-2 text-h3 font-strong text-text-primary">
             {data.full_name}
             {isMe && <Badge variant="subtle" size="sm">{t('settings.you')}</Badge>}
-            {!data.is_active && (
-              <Badge variant="warning" size="sm">{t('admin.disabled')}</Badge>
-            )}
+            {!data.is_active && <Badge variant="warning" size="sm">{t('admin.disabled')}</Badge>}
           </h1>
-          <p className="mt-1 flex flex-wrap items-center gap-x-3 text-caption text-text-tertiary">
+          <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-text-tertiary">
             <span>{data.email}</span>
-            <span>
-              {data.org_role
-                ? tf([`orgRole.${data.org_role}`], data.org_role)
-                : t('admin.notInOrg')}
-            </span>
             {data.auth_provider !== 'password' && <Badge variant="neutral" size="xs">Google</Badge>}
           </p>
         </div>
-
         {!isMe && (
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" onClick={() => setCopyOpen(true)}
@@ -225,24 +194,49 @@ export default function AdminPersonPage() {
             ) : report.map((change) => (
               <li key={change.workspace_id + change.action}
                   className="flex flex-wrap items-center gap-2 text-caption">
-                <Badge
-                  size="xs"
-                  variant={change.action === 'removed' ? 'danger'
-                    : change.action === 'granted' ? 'success' : 'brand'}
-                >
-                  {t(`admin.change.${change.action}`)}
+                <Badge size="xs" variant={change.action === 'removed' ? 'danger'
+                  : change.action === 'granted' ? 'success' : 'brand'}>
+                  {tf([`admin.change.${change.action}`], change.action)}
                 </Badge>
                 <span className="text-text-primary">{change.workspace_name}</span>
-                {change.role && (
-                  <span className="text-text-tertiary">{t(`role.${change.role}`)}</span>
-                )}
               </li>
             ))}
           </ul>
         </Card>
       )}
 
-      <Card title={t('admin.seatsTitle')} description={t('admin.seatsHint')} padded={false}>
+      {/* A. Organisation */}
+      <Card title={t('access.scope.org')} description={t('access.scope.orgHint')}>
+        {data.org_membership_id === null || !catalog.data ? (
+          <p className="text-caption text-text-tertiary">{t('admin.notInOrg')}</p>
+        ) : (
+          <div className="space-y-3">
+            <OrgActionsEditor
+              actions={catalog.data.org_actions ?? []}
+              value={orgValue}
+              mine={myOrg}
+              disabled={isMe}
+              onChange={setOrgDraft}
+            />
+            {isMe ? (
+              <p className="text-tiny text-text-tertiary">{t('access.reason.self')}</p>
+            ) : (
+              <div className="flex justify-end gap-2">
+                <Button size="sm" variant="ghost" disabled={orgDraft === null}
+                        onClick={() => setOrgDraft(null)}>{t('common.cancel')}</Button>
+                <Button size="sm" variant="primary" disabled={orgDraft === null}
+                        loading={saveOrg.isPending} onClick={() => saveOrg.mutate()}>
+                  {t('common.save')}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
+
+      {/* B + C. Workspaces and their modules */}
+      <Card title={t('access.scope.workspace')} description={t('access.scope.workspaceHint')}
+            padded={false}>
         {workspaces.length === 0 ? (
           <EmptyState title={t('admin.noWorkspaces')} compact />
         ) : (
@@ -250,69 +244,97 @@ export default function AdminPersonPage() {
             {workspaces.map((workspace) => {
               const seat = data.seats.find((s) => s.workspace_id === workspace.id);
               return (
-                <li key={workspace.id}
-                    className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
-                  <span className="min-w-0 flex-1 basis-48">
-                    <Link
-                      href={`/admin/workspaces/${workspace.id}`}
-                      className="block truncate text-caption font-emphasis text-text-primary hover:text-brand"
-                    >
+                <li key={workspace.id} data-testid={`seat-${workspace.slug}`}
+                    className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+                  <span className="min-w-0 flex-1 basis-60">
+                    <span className="block truncate text-caption font-emphasis text-text-primary">
                       {workspace.name}
-                    </Link>
-                    <span className="text-tiny font-mono text-text-quaternary">
-                      {workspace.slug}
                     </span>
+                    {seat
+                      ? <SeatSummary map={seat.permissions} total={moduleCount} />
+                      : <span className="text-tiny text-text-quaternary">{t('admin.noSeat')}</span>}
                   </span>
-
-                  <Select
-                    size="sm"
-                    className="w-44"
-                    value={seat?.role ?? ''}
-                    aria-label={t('admin.seatFor', {
-                      name: data.full_name, workspace: workspace.name,
-                    })}
-                    onChange={(event) => setSeat.mutate({
-                      workspaceId: workspace.id,
-                      memberId: seat?.membership_id ?? null,
-                      role: event.target.value,
-                    })}
-                  >
-                    <option value="">{t('admin.noSeat')}</option>
-                    {ROLE_IDS.map((id) => (
-                      <option key={id} value={id}>{t(`role.${id}`)}</option>
-                    ))}
-                  </Select>
-
-                  {/* Tuning used to mean switching the session into that
-                      workspace and finding its members screen — two context
-                      changes to adjust one checkbox. It happens here now. */}
-                  {seat && catalog.data && (
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      leadingIcon={<SlidersHorizontal className="h-3 w-3" />}
-                      onClick={() => {
-                        setTuning({
-                          workspaceId: workspace.id,
-                          membershipId: seat.membership_id,
-                          name: workspace.name,
-                          role: seat.role,
-                        });
-                        const member = (members[workspace.id] ?? []).find(
-                          (m) => m.id === seat.membership_id,
-                        );
-                        setDraft(member?.permissions ?? {});
-                      }}
-                    >
-                      {seat.customised
-                        ? t('admin.tuneEdited')
-                        : t('settings.editPermissions')}
-                    </Button>
+                  {!isMe && catalog.data && (
+                    <span className="flex items-center gap-1">
+                      <Button
+                        size="xs"
+                        variant={seat ? 'secondary' : 'outline'}
+                        leadingIcon={seat ? <SlidersHorizontal className="h-3 w-3" />
+                          : <Plus className="h-3 w-3" />}
+                        onClick={() => {
+                          setTuning({ workspaceId: workspace.id,
+                                      membershipId: seat?.membership_id ?? null,
+                                      name: workspace.name });
+                          setDraft(seat?.permissions ?? {});
+                        }}
+                      >
+                        {seat ? t('settings.editPermissions') : t('access.addSeat')}
+                      </Button>
+                      {seat && (
+                        <Button size="xs" variant="ghost" aria-label={t('access.removeSeat')}
+                                leadingIcon={<X className="h-3 w-3" />}
+                                onClick={() => setRemoving({ workspaceId: workspace.id,
+                                  memberId: seat.membership_id, name: workspace.name })}>
+                          {t('access.removeSeat')}
+                        </Button>
+                      )}
+                    </span>
                   )}
                 </li>
               );
             })}
           </ul>
+        )}
+      </Card>
+
+      {/* D. Resources */}
+      <Card title={t('access.scope.resource')} description={t('access.scope.resourceHint')}
+            padded={false}>
+        <div className="border-b border-[rgb(var(--border-line))] px-4 py-2.5">
+          <Input size="sm" className="max-w-xs" value={grantFilter}
+                 placeholder={t('access.filterGrants')} aria-label={t('access.filterGrants')}
+                 onChange={(event) => setGrantFilter(event.target.value)} />
+        </div>
+        {grants.isLoading ? <CardSkeleton count={1} /> : visibleGrants.length === 0 ? (
+          <EmptyState title={t('access.noGrants')} compact />
+        ) : (
+          <table className="w-full text-left" data-testid="person-grants">
+            <thead>
+              <tr className="border-b border-[rgb(var(--border-line))] bg-surface-2 text-tiny uppercase tracking-[0.08em] text-text-quaternary">
+                <th className="px-4 py-2 font-emphasis">{t('access.colResource')}</th>
+                <th className="px-3 py-2 font-emphasis">{t('access.colWorkspace')}</th>
+                <th className="px-3 py-2 font-emphasis">{t('access.colActions')}</th>
+                <th className="px-3 py-2 font-emphasis">{t('access.expires')}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[rgb(var(--border-line))]">
+              {visibleGrants.map((g) => (
+                <tr key={`${g.workspace_id}:${g.resource_id}`}>
+                  <td className="px-4 py-2.5 text-caption">
+                    <span className="flex items-center gap-1.5">
+                      {g.access_mode === 'restricted' && <Lock className="h-3 w-3 text-text-tertiary" />}
+                      <span className="font-emphasis text-text-primary">{g.resource_name}</span>
+                      <span className="text-tiny text-text-quaternary">
+                        {tf([`module.${g.resource_type.toLowerCase()}s`], g.resource_type)}
+                      </span>
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5 text-caption text-text-secondary">{g.workspace_name}</td>
+                  <td className="px-3 py-2.5">
+                    <span className="flex flex-wrap gap-1">
+                      {g.expired ? <Badge size="xs" variant="danger">{t('access.expired')}</Badge>
+                        : g.effective_actions.map((a) => (
+                          <Badge key={a} size="xs" variant="subtle">{tf([`perm.action.${a}`], a)}</Badge>
+                        ))}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5 text-tiny text-text-tertiary">
+                    {g.expires_at ? g.expires_at.slice(0, 10) : '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </Card>
 
@@ -361,22 +383,35 @@ export default function AdminPersonPage() {
             <Button variant="ghost" size="sm" onClick={() => setTuning(null)}>
               {t('common.cancel')}
             </Button>
-            <Button variant="primary" size="sm" loading={savePermissions.isPending}
-                    onClick={() => savePermissions.mutate()}>
+            <Button variant="primary" size="sm" loading={saveSeat.isPending}
+                    onClick={() => saveSeat.mutate()} data-testid="seat-save">
               {t('common.save')}
             </Button>
           </>
         }
       >
         {tuning && catalog.data && (
-          <PermissionEditor
-            catalog={catalog.data}
-            value={draft}
-            preset={catalog.data.presets[tuning.role]}
-            onChange={setDraft}
-          />
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-tiny text-text-tertiary">{t('template.hint')}</p>
+              <TemplateSelect catalog={catalog.data} className="w-64" onPick={setDraft} />
+            </div>
+            <PermissionEditor catalog={catalog.data} value={draft} onChange={setDraft} />
+          </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(removing)}
+        onClose={() => setRemoving(null)}
+        onConfirm={() => removeSeat.mutate()}
+        loading={removeSeat.isPending}
+        destructive
+        title={t('access.removeSeat')}
+        confirmLabel={t('access.removeSeat')}
+        message={t('access.removeSeatBody', { name: data.full_name,
+                                              workspace: removing?.name ?? '' })}
+      />
 
       <ConfirmDialog
         open={offboarding}
@@ -386,9 +421,7 @@ export default function AdminPersonPage() {
         destructive
         title={t('admin.offboardTitle', { name: data.full_name })}
         confirmLabel={t('admin.offboard')}
-        message={t('admin.offboardBody', {
-          name: data.full_name, n: data.seats.length,
-        })}
+        message={t('admin.offboardBody', { name: data.full_name, n: data.seats.length })}
       />
     </div>
   );

@@ -110,7 +110,13 @@ class OrganizationMembership(Base, TimestampMixin):
         PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False, index=True,
     )
-    role: Mapped[OrgRole] = mapped_column(SAEnum(OrgRole, name="org_role"), nullable=False)
+    #: LEGACY. Read by nothing at runtime; kept so a downgrade can be written
+    #: back. `actions` is the authority.
+    role: Mapped[OrgRole | None] = mapped_column(SAEnum(OrgRole, name="org_role"), nullable=True)
+    #: Organisation actions this person holds, e.g. ["view", "create"]. See
+    #: `app.core.permissions.ORG_ACTIONS`.
+    actions: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=sa_text("'[]'::jsonb"))
 
     user: Mapped["User"] = relationship(lazy="joined")
     organization: Mapped[Organization] = relationship(back_populates="memberships")

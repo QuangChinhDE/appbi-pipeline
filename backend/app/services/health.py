@@ -36,7 +36,7 @@ from app.schemas.health import (
     AnomalyRow, CauseShare, DataHealth, FreshnessRow, HealthIssue, HealthMetric,
     HealthResource, PlatformSignal, ReliabilityDay, StageHealth, TransformRow,
 )
-from app.services import monitoring
+from app.services import monitoring, resource_access
 
 FAILED_STATUSES = (RunStatus.FAILED, RunStatus.FAILED_TO_START, RunStatus.TIMED_OUT)
 
@@ -182,10 +182,16 @@ def _uses(pipeline: Pipeline, actor_id: uuid.UUID) -> bool:
 async def build(session: AsyncSession, ctx: RequestContext) -> DataHealth:
     now = utcnow()
     workspace_id = ctx.workspace_id
+    # Everything on this page is about resources the reader may see; a
+    # restricted pipeline they hold no grant on contributes nothing, not even
+    # to a count.
+    hidden = await resource_access.hidden_all(session, ctx)
+    hp = hidden["PIPELINE"]
 
     pipelines = list((await session.scalars(
         select(Pipeline).where(
             Pipeline.workspace_id == workspace_id,
+            resource_access.excluding(Pipeline.id, hp),
             Pipeline.deleted_at.is_(None),
             Pipeline.status != PipelineStatus.DELETED,
         )
@@ -195,12 +201,15 @@ async def build(session: AsyncSession, ctx: RequestContext) -> DataHealth:
     sources = {
         s.id: s for s in (await session.scalars(
             select(Source).where(Source.workspace_id == workspace_id,
+                                 resource_access.excluding(Source.id, hidden["SOURCE"]),
                                  Source.deleted_at.is_(None))
         )).all()
     }
     destinations = {
         d.id: d for d in (await session.scalars(
             select(Destination).where(Destination.workspace_id == workspace_id,
+                                      resource_access.excluding(
+                                          Destination.id, hidden["DESTINATION"]),
                                       Destination.deleted_at.is_(None))
         )).all()
     }
@@ -209,6 +218,7 @@ async def build(session: AsyncSession, ctx: RequestContext) -> DataHealth:
     runs_7d = list((await session.scalars(
         select(PipelineRun).where(
             PipelineRun.workspace_id == workspace_id,
+            resource_access.excluding(PipelineRun.pipeline_id, hp),
             PipelineRun.created_at >= now - timedelta(days=7),
         ).order_by(PipelineRun.created_at.desc())
     )).all())
@@ -232,9 +242,10 @@ async def build(session: AsyncSession, ctx: RequestContext) -> DataHealth:
         runs_7d=runs_7d, freshness=health.freshness, broken=broken,
         volume=health.volume, duration=health.duration,
         transform_problems=transform_problems, platform=health.platform,
+        hidden=set().union(*hidden.values()),
     )
     health.metrics = _metrics(health, runs_7d, now, await _previous_week_rate(
-        session, workspace_id, now))
+        session, workspace_id, now, hp))
     health.status, health.headline_code, health.headline_vars = _headline(health)
     return health
 
@@ -569,6 +580,7 @@ async def _issues(
     runs_7d: list[PipelineRun], freshness: list[FreshnessRow], broken: set[uuid.UUID],
     volume: list[AnomalyRow], duration: list[AnomalyRow],
     transform_problems: list[TransformRow], platform: list[PlatformSignal],
+    hidden: set[uuid.UUID] | None = None,
 ) -> list[HealthIssue]:
     issues: list[HealthIssue] = []
 
@@ -829,6 +841,7 @@ async def _issues(
     notifications = list((await session.scalars(
         select(Notification).where(
             Notification.workspace_id == ctx.workspace_id,
+            resource_access.excluding(Notification.resource_id, hidden or set()),
             # Open means not yet resolved. There is no OPEN member: a
             # notification is NEW until somebody looks at it and ACKNOWLEDGED
             # after, and both are still problems.
@@ -937,6 +950,7 @@ def _root_of(
 
 async def _previous_week_rate(
     session: AsyncSession, workspace_id: uuid.UUID, now: datetime,
+    hidden: set[uuid.UUID] | None = None,
 ) -> float | None:
     """Success rate over [now-14d, now-7d), counted rather than loaded.
 
@@ -959,6 +973,7 @@ async def _previous_week_rate(
             func.count().filter(PipelineRun.status == RunStatus.SUCCEEDED),
         ).where(
             PipelineRun.workspace_id == workspace_id,
+            resource_access.excluding(PipelineRun.pipeline_id, hidden or set()),
             PipelineRun.status.in_(finished),
             PipelineRun.created_at >= start,
             PipelineRun.created_at < end,

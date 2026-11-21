@@ -231,8 +231,7 @@ async def rediscover(
 ) -> SchemaSnapshotView:
     from app.api.v1.schema import _snapshot_view
 
-    ctx.require(Module.PIPELINES, Action.EDIT)
-    pipeline = await pipeline_service.get(session, ctx, pipeline_id)
+    pipeline = await pipeline_service.get_for(session, ctx, pipeline_id, Action.EDIT)
     snapshot = await schema_service.discover(session, ctx, pipeline.source_id, force=True)
     await session.commit()
     return _snapshot_view(snapshot)

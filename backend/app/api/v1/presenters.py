@@ -123,6 +123,7 @@ def actor_view(
         updated_at=actor.updated_at,
         version=actor.version,
         available_actions=actor_service.available_actions(ctx, kind, actor),
+        access_mode=actor.access_mode,
     )
 
 
@@ -216,6 +217,7 @@ def pipeline_view(
         updated_at=pipeline.updated_at,
         version=pipeline.version,
         available_actions=pipeline_service.available_actions(ctx, pipeline, health),
+        access_mode=pipeline.access_mode,
     )
 
 

@@ -22,6 +22,7 @@ from app.core.config import settings
 from app.core.context import RequestContext
 from app.core.db import utcnow
 from app.core.errors import (
+    ForbiddenError,
     AppError, EngineResourceGoneError, ErrorCategory, NotFoundError, ValidationError,
     error_from_matrix,
 )
@@ -33,7 +34,9 @@ from app.models.enums import (
 )
 from app.models.integration import Destination, Pipeline, PipelineStreamStat, Source
 from app.models.run import PipelineRun, RunAttempt
-from app.services import actors, audit, catalog, pipelines as pipeline_service, scheduling
+from app.services import (
+    actors, audit, catalog, pipelines as pipeline_service, resource_access, scheduling,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +56,29 @@ async def get(session: AsyncSession, ctx: RequestContext, run_id: uuid.UUID) -> 
             "No run like that in this workspace.",
             code="RUN_NOT_IN_WORKSPACE",
         )
+    # A run is as visible as its pipeline. Loaded without the `deleted_at`
+    # filter so the history of a deleted pipeline still opens.
+    pipeline = await session.get(Pipeline, run.pipeline_id) if run.pipeline_id else None
+    if pipeline is not None:
+        held = await resource_access.actions_on(
+            session, ctx, pipeline_service.PIPELINE_KIND, pipeline)
+        if Action.VIEW not in held:
+            raise NotFoundError(
+                "No run like that in this workspace.",
+                code="RUN_NOT_IN_WORKSPACE",
+            )
+        run.pipeline_actions = held
+        run.pipeline_restricted = pipeline.access_mode == resource_access.RESTRICTED
     return run
+
+
+def _pipeline_actions(ctx: RequestContext, run: PipelineRun) -> set[Action]:
+    held = getattr(run, "pipeline_actions", None)
+    return set(ctx.permissions.get(Module.PIPELINES, set())) if held is None else held
+
+
+async def hidden_pipeline_ids(session: AsyncSession, ctx: RequestContext) -> set[uuid.UUID]:
+    return await resource_access.hidden_ids(session, ctx, pipeline_service.PIPELINE_KIND)
 
 
 async def list_runs(
@@ -69,7 +94,10 @@ async def list_runs(
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[PipelineRun], int, dict[str, int]]:
+    hidden = await hidden_pipeline_ids(session, ctx)
     stmt = select(PipelineRun).where(PipelineRun.workspace_id == ctx.workspace_id)
+    if hidden:
+        stmt = stmt.where(~PipelineRun.pipeline_id.in_(hidden))
     if pipeline_id:
         stmt = stmt.where(PipelineRun.pipeline_id == pipeline_id)
     if status:
@@ -96,12 +124,21 @@ async def list_runs(
     rows = list((await session.scalars(
         stmt.order_by(PipelineRun.created_at.desc()).limit(limit).offset(offset)
     )).all())
+    pipelines = {p.id: p for p in (await session.scalars(select(Pipeline).where(
+        Pipeline.id.in_({r.pipeline_id for r in rows if r.pipeline_id}))) ).all()} if rows else {}
+    held = await resource_access.actions_map(
+        session, ctx, pipeline_service.PIPELINE_KIND, pipelines.values())
+    for row in rows:
+        if row.pipeline_id in held:
+            row.pipeline_actions = held[row.pipeline_id]
 
     counts_stmt = (
         select(PipelineRun.status, func.count())
         .where(PipelineRun.workspace_id == ctx.workspace_id)
         .group_by(PipelineRun.status)
     )
+    if hidden:
+        counts_stmt = counts_stmt.where(~PipelineRun.pipeline_id.in_(hidden))
     if pipeline_id:
         counts_stmt = counts_stmt.where(PipelineRun.pipeline_id == pipeline_id)
     summary = {
@@ -151,6 +188,16 @@ async def fetch_logs(
     """
     ctx.require(Module.MONITORING, Action.VIEW_DATA)
     run = await get(session, ctx, run_id)
+    # Logs quote rows. On a restricted pipeline, reading them is reading that
+    # pipeline's data, so the pipeline grant must carry view_data too; an
+    # inherit pipeline behaves as it always did.
+    if getattr(run, "pipeline_restricted", False) and \
+            Action.VIEW_DATA not in _pipeline_actions(ctx, run):
+        raise ForbiddenError(
+            "This account may not read the data of this pipeline.",
+            code="RESOURCE_ACTION_DENIED",
+            details={"resource_type": "PIPELINE", "action": Action.VIEW_DATA.value},
+        )
     if not run.engine_job_ref:
         return [], None, False, 0
     try:
@@ -165,7 +212,7 @@ async def fetch_logs(
 
 
 def actions_for(ctx: RequestContext, run: PipelineRun) -> dict[str, bool]:
-    can_operate = ctx.can(Module.PIPELINES, Action.OPERATE)
+    can_operate = Action.OPERATE in _pipeline_actions(ctx, run)
     return {
         "can_cancel": can_operate and run.status.is_active
                       and run.status is not RunStatus.CANCEL_REQUESTED,
@@ -230,7 +277,7 @@ async def trigger(
     enforce_permission: bool = True,
 ) -> PipelineRun:
     if enforce_permission:
-        ctx.require(Module.PIPELINES, Action.OPERATE)
+        await pipeline_service.require_on(session, ctx, pipeline, Action.OPERATE)
 
     if idempotency_key:
         existing = await session.scalar(
@@ -319,10 +366,20 @@ async def trigger(
     return run
 
 
+def _require_operate(ctx: RequestContext, run: PipelineRun) -> None:
+    if Action.OPERATE not in _pipeline_actions(ctx, run):
+        raise ForbiddenError(
+            "This account does not carry operate on this pipeline.",
+            code="RESOURCE_ACTION_DENIED",
+            details={"resource_type": "PIPELINE", "action": Action.OPERATE.value},
+        )
+
+
 async def cancel(session: AsyncSession, ctx: RequestContext, run_id: uuid.UUID) -> PipelineRun:
     """Idempotent: cancelling a terminal run returns its state, not an error."""
     ctx.require(Module.PIPELINES, Action.OPERATE)
     run = await get(session, ctx, run_id)
+    _require_operate(ctx, run)
     if run.status.is_terminal:
         return run
     if run.status is RunStatus.QUEUED:
@@ -351,6 +408,7 @@ async def retry(session: AsyncSession, ctx: RequestContext, run_id: uuid.UUID) -
     """A retry is always a NEW run; history is never rewritten (section 16.6)."""
     ctx.require(Module.PIPELINES, Action.OPERATE)
     original = await get(session, ctx, run_id)
+    _require_operate(ctx, original)
     if original.status not in RETRYABLE:
         raise ValidationError(
             "Only a run that ended in failure or was cancelled can be run "

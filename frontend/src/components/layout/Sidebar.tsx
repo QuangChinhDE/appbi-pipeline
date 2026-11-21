@@ -257,11 +257,13 @@ export function Sidebar({
                 <p className="truncate text-caption font-emphasis text-text-primary">
                   {user.workspace?.name ?? '—'}
                 </p>
-                {/* The stored value is an enum. PLATFORM_ADMIN under a
-                    workspace name is a database row, not a description of who
-                    the reader is. */}
+                {/* What the reader holds here, not a role name: authority
+                    is the actions granted. */}
                 <p className="truncate text-tiny text-text-quaternary">
-                  {user.role ? tf([`role.${user.role}`], user.role) : '—'}
+                  {t('access.modulesHeld', {
+                    n: Object.values(user.permissions ?? {}).filter((a) => a.length > 0).length,
+                    total: Object.keys(user.permissions ?? {}).length,
+                  })}
                 </p>
               </div>
               <ChevronsUpDown className="h-3.5 w-3.5 flex-shrink-0 text-text-quaternary" />

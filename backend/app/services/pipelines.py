@@ -28,9 +28,11 @@ from app.models.enums import (
 )
 from app.models.integration import Destination, Pipeline, PipelineStream, SchemaSnapshot, Source
 from app.models.run import PipelineRun
-from app.services import actors, audit, catalog, scheduling, schema_service
+from app.services import actors, audit, catalog, resource_access, scheduling, schema_service
 
 logger = logging.getLogger(__name__)
+
+PIPELINE_KIND = resource_access.KINDS["PIPELINE"]
 
 
 # ── reads ──────────────────────────────────────────────────────────────────
@@ -48,7 +50,32 @@ async def get(session: AsyncSession, ctx: RequestContext, pipeline_id: uuid.UUID
             "No pipeline like that in this workspace.",
             code="PIPELINE_NOT_IN_WORKSPACE",
         )
+    # A restricted pipeline the caller holds no grant on answers exactly like
+    # one that does not exist: confirming it would leak it.
+    held = await resource_access.actions_on(session, ctx, PIPELINE_KIND, pipeline)
+    if Action.VIEW not in held:
+        raise NotFoundError(
+            "No pipeline like that in this workspace.",
+            code="PIPELINE_NOT_IN_WORKSPACE",
+        )
+    pipeline.my_actions = held
     return pipeline
+
+
+async def get_for(session: AsyncSession, ctx: RequestContext, pipeline_id: uuid.UUID,
+                  action: Action) -> Pipeline:
+    """The pipeline, if the caller may perform `action` on this one row."""
+    ctx.require(Module.PIPELINES, action)
+    pipeline = await get(session, ctx, pipeline_id)
+    await resource_access.require_on(session, ctx, PIPELINE_KIND, pipeline, action)
+    return pipeline
+
+
+async def require_on(session: AsyncSession, ctx: RequestContext, pipeline: Pipeline,
+                     action: Action) -> None:
+    """For callers that already hold the row."""
+    ctx.require(Module.PIPELINES, action)
+    await resource_access.require_on(session, ctx, PIPELINE_KIND, pipeline, action)
 
 
 async def list_pipelines(
@@ -64,7 +91,8 @@ async def list_pipelines(
     offset: int = 0,
 ) -> tuple[list[Pipeline], int, dict[str, int]]:
     stmt = select(Pipeline).where(
-        Pipeline.workspace_id == ctx.workspace_id, Pipeline.deleted_at.is_(None)
+        Pipeline.workspace_id == ctx.workspace_id, Pipeline.deleted_at.is_(None),
+        resource_access.visible(ctx, PIPELINE_KIND),
     )
     if query:
         stmt = stmt.where(func.lower(Pipeline.name).like(f"%{query.lower()}%"))
@@ -84,7 +112,11 @@ async def list_pipelines(
     summary: dict[str, int] = {"total": len(rows)}
     for value in PipelineHealth:
         summary[value.value.lower()] = sum(1 for r in rows if health_map.get(r.id) is value)
-    return rows[offset: offset + limit], len(rows), summary
+    page = rows[offset: offset + limit]
+    held = await resource_access.actions_map(session, ctx, PIPELINE_KIND, page)
+    for row in page:
+        row.my_actions = held.get(row.id, set())
+    return page, len(rows), summary
 
 
 async def health_for(
@@ -520,8 +552,7 @@ async def _connection_request(
 
 async def update(session: AsyncSession, ctx: RequestContext, pipeline_id: uuid.UUID, payload
                  ) -> Pipeline:
-    ctx.require(Module.PIPELINES, Action.EDIT)
-    pipeline = await get(session, ctx, pipeline_id)
+    pipeline = await get_for(session, ctx, pipeline_id, Action.EDIT)
     if payload.version is not None and payload.version != pipeline.version:
         raise ResourceModifiedError()
 
@@ -585,7 +616,8 @@ async def update(session: AsyncSession, ctx: RequestContext, pipeline_id: uuid.U
                 "This pipeline has no valid structure snapshot.",
                 code="PIPELINE_SNAPSHOT_MISSING",
             )
-        destination = await actors.get(session, ctx, actors.DESTINATION, pipeline.destination_id)
+        destination = await actors.get(session, ctx, actors.DESTINATION, pipeline.destination_id,
+                                       enforce=False)
         destination_connector = await catalog.get_connector(session, destination.connector_key)
         resolved = _validate_streams(
             payload.streams, snapshot,
@@ -633,8 +665,9 @@ async def update(session: AsyncSession, ctx: RequestContext, pipeline_id: uuid.U
 
     ref = await connection_ref(session, pipeline.id)
     if ref:
-        source = await actors.get(session, ctx, actors.SOURCE, pipeline.source_id)
-        destination = await actors.get(session, ctx, actors.DESTINATION, pipeline.destination_id)
+        source = await actors.get(session, ctx, actors.SOURCE, pipeline.source_id, enforce=False)
+        destination = await actors.get(session, ctx, actors.DESTINATION, pipeline.destination_id,
+                                       enforce=False)
         await get_adapter().update_connection(
             ref, await _connection_request(session, ctx, pipeline, source, destination)
         )
@@ -684,8 +717,7 @@ async def replication_state(
     when the engine is unwell is the opposite of useful -- the engine being
     unwell is when someone opens it.
     """
-    ctx.require(Module.PIPELINES, Action.VIEW)
-    pipeline = await get(session, ctx, pipeline_id)
+    pipeline = await get_for(session, ctx, pipeline_id, Action.VIEW)
     stored = pipeline.sync_state if isinstance(pipeline.sync_state, list) else []
 
     ref = await connection_ref(session, pipeline_id)
@@ -733,8 +765,7 @@ async def set_replication_state(
     our `sync_state` column in embedded mode. `replication_state` reads them
     back in the same order.
     """
-    ctx.require(Module.PIPELINES, Action.RESET)
-    pipeline = await get(session, ctx, pipeline_id)
+    pipeline = await get_for(session, ctx, pipeline_id, Action.RESET)
 
     running = await active_run(session, pipeline.id)
     if running is not None:
@@ -773,8 +804,7 @@ async def set_replication_state(
 
 async def set_paused(session: AsyncSession, ctx: RequestContext, pipeline_id: uuid.UUID,
                      paused: bool) -> Pipeline:
-    ctx.require(Module.PIPELINES, Action.OPERATE)
-    pipeline = await get(session, ctx, pipeline_id)
+    pipeline = await get_for(session, ctx, pipeline_id, Action.OPERATE)
     if paused:
         pipeline.status = PipelineStatus.PAUSED
         pipeline.next_run_at = None
@@ -795,8 +825,7 @@ async def set_paused(session: AsyncSession, ctx: RequestContext, pipeline_id: uu
 
 
 async def delete(session: AsyncSession, ctx: RequestContext, pipeline_id: uuid.UUID) -> None:
-    ctx.require(Module.PIPELINES, Action.DELETE)
-    pipeline = await get(session, ctx, pipeline_id)
+    pipeline = await get_for(session, ctx, pipeline_id, Action.DELETE)
     running = await active_run(session, pipeline.id)
     if running is not None:
         raise ResourceInUseError(
@@ -899,18 +928,34 @@ def health_block(pipeline: Pipeline, health: PipelineHealth) -> dict[str, Any]:
     }
 
 
+def my_actions(ctx: RequestContext, pipeline: Pipeline) -> set[Action]:
+    """What the caller may do on this row, as resolved when it was loaded."""
+    held = getattr(pipeline, "my_actions", None)
+    if held is None:
+        # Not loaded through `get`/`list_pipelines`: fall back to the module,
+        # which is never wider than the resolved answer for an inherit row and
+        # is only reached by the system context.
+        return set(ctx.permissions.get(Module.PIPELINES, set()))
+    return held
+
+
 def available_actions(ctx: RequestContext, pipeline: Pipeline, health: PipelineHealth) -> list[str]:
     actions: list[str] = []
-    if ctx.can(Module.PIPELINES, Action.OPERATE):
+    held = my_actions(ctx, pipeline)
+    if Action.OPERATE in held:
         if pipeline.status is PipelineStatus.ACTIVE and health is not PipelineHealth.RUNNING:
             actions.append("RUN_NOW")
         if health is PipelineHealth.RUNNING:
             actions.append("CANCEL_RUN")
         actions.append("RESUME" if pipeline.status is PipelineStatus.PAUSED else "PAUSE")
-    if ctx.can(Module.PIPELINES, Action.EDIT):
+    if Action.EDIT in held:
         actions += ["EDIT", "REDISCOVER_SCHEMA"]
         if pipeline.status is PipelineStatus.NEEDS_REVIEW:
             actions.append("REVIEW_SCHEMA")
-    if ctx.can(Module.PIPELINES, Action.DELETE):
+    if Action.DELETE in held:
         actions.append("DELETE")
+    if Action.RESET in held:
+        actions.append("RESET")
+    if Action.MANAGE_ACCESS in held:
+        actions.append("MANAGE_ACCESS")
     return actions

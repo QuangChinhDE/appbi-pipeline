@@ -7,6 +7,8 @@
  */
 
 import type {
+  AccessCandidate, AccessMode, PersonResourceGrant, ResourceAccess, ShareableResource,
+  UserResourceGrant,
   AccessChangeReport,
   AuthMethods,
   OrgPersonCreate,
@@ -202,7 +204,7 @@ export const workspaceApi = {
     patch<WorkspaceSettings>('/workspace/settings', body),
   members: () => get<Member[]>('/workspace/members'),
   invite: (body: {
-    email: string; full_name: string; role: string;
+    email: string; full_name: string; role?: string;
     // Optional since Google sign-in arrived: an account for somebody who signs
     // in with Google needs no password.
     password?: string;
@@ -254,6 +256,11 @@ export const organizationApi = {
     post<OrgMember>('/organization/members', body),
   updateRole: (memberId: string, role: string) =>
     patch<OrgMember>(`/organization/members/${memberId}`, { role }),
+  /** Store exactly these organisation actions. */
+  updateOrgActions: (memberId: string, actions: string[]) =>
+    patch<OrgMember>(`/organization/members/${memberId}`, { actions }),
+  resourceGrants: (userId: string) =>
+    get<PersonResourceGrant[]>(`/organization/people/${userId}/resource-grants`),
   removeMember: (memberId: string) => del<void>(`/organization/members/${memberId}`),
 
   // Seats in a *named* workspace, addressed by id rather than by whichever
@@ -262,7 +269,7 @@ export const organizationApi = {
   workspaceMembers: (workspaceId: string) =>
     get<Member[]>(`/organization/workspaces/${workspaceId}/members`),
   addWorkspaceMember: (workspaceId: string, body: {
-    email: string; full_name: string; role: string;
+    email: string; full_name: string; role?: string;
     password?: string; permissions?: PermissionMap;
   }) => post<Member>(`/organization/workspaces/${workspaceId}/members`, body),
   updateWorkspaceMember: (workspaceId: string, memberId: string, body: {
@@ -270,6 +277,24 @@ export const organizationApi = {
   }) => patch<Member>(`/organization/workspaces/${workspaceId}/members/${memberId}`, body),
   removeWorkspaceMember: (workspaceId: string, memberId: string) =>
     del<void>(`/organization/workspaces/${workspaceId}/members/${memberId}`),
+};
+
+// ── per-resource access ────────────────────────────────────────────────────
+const resourcePath = (type: ShareableResource, id: string) => `/resources/${type}/${id}/access`;
+
+export const accessApi = {
+  get: (type: ShareableResource, id: string) => get<ResourceAccess>(resourcePath(type, id)),
+  candidates: (type: ShareableResource, id: string) =>
+    get<AccessCandidate[]>(`${resourcePath(type, id)}/candidates`),
+  setMode: (type: ShareableResource, id: string, accessMode: AccessMode) =>
+    put<ResourceAccess>(`${resourcePath(type, id)}/mode`, { access_mode: accessMode }),
+  putGrant: (type: ShareableResource, id: string, userId: string,
+             body: { actions: string[]; expires_at?: string | null }) =>
+    put<ResourceAccess>(`${resourcePath(type, id)}/grants/${userId}`, body),
+  revoke: (type: ShareableResource, id: string, userId: string) =>
+    del<void>(`${resourcePath(type, id)}/grants/${userId}`),
+  /** One person's per-resource grants in the current workspace. */
+  grantsOf: (userId: string) => get<UserResourceGrant[]>(`/resources/grants/${userId}`),
 };
 
 // ── connector builder ──────────────────────────────────────────────────────
