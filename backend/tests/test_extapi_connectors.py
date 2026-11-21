@@ -277,13 +277,25 @@ def test_dataset_records_page_through_a_form_body() -> None:
             strategy["inject_on_first_request"]) == (50, 1, False)
 
 
-def test_a_form_body_refuses_what_would_inject_into_json() -> None:
+def _json_injected():
+    from app.connectors.base_vn._extapi import Before, Incremental, Keyset, Offset
+
+    return {
+        "incremental": Incremental(candidates=("id",)),
+        "paginate": True,
+        "before": Before(field="since", param="before", size=50),
+        "keyset": Keyset(keys=("before",), size=50),
+        "offset": Offset(size=50),
+    }
+
+
+@pytest.mark.parametrize("option", ["incremental", "paginate", "before", "keyset", "offset"])
+def test_a_form_body_refuses_what_would_inject_into_json(option) -> None:
     from dataclasses import replace
 
-    from app.connectors.base_vn._extapi import Incremental
-
     dataset = BY_KEY["source-base-dataset"]
-    bad = tuple(replace(s, incremental=Incremental(candidates=("id",))) if s.name == "record" else s
+    value = _json_injected()[option]
+    bad = tuple(replace(s, pages=None, **{option: value}) if s.name == "record" else s
                 for s in dataset.streams)
     with pytest.raises(ValueError, match="form body"):
         replace(dataset, streams=bad).validate()
