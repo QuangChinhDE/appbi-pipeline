@@ -50,6 +50,21 @@ _UPDATED = nullable("integer", en="When it was last changed, Unix seconds.",
 _SYSTEM = nullable("integer", en="Base workspace id.", description_vi="Id workspace Base.")
 
 _FIELD_DEF = {
+    # Measured 2026-11-21 on base.com.vn: returned by service/get.fields with
+    # no column for them (custom fields: code, label, options, scope; system
+    # fields: data, generated, lead_type).
+    "code": nullable("string", en="Field code.", description_vi="Mã trường."),
+    "label": nullable("string", en="Field label as shown.", description_vi="Nhãn hiển thị của trường."),
+    "options": nullable("array", en="Choices of a select field: id and label.",
+                        description_vi="Các lựa chọn của trường chọn: id và nhãn."),
+    "scope": nullable("string", en="Where the field applies, e.g. shared.",
+                      description_vi="Phạm vi áp dụng của trường, ví dụ shared."),
+    "data": nullable("object", en="Extra settings of the field, e.g. its options.",
+                     description_vi="Cấu hình bổ sung của trường, ví dụ các lựa chọn."),
+    "generated": nullable("integer", en="1 if Base fills the field itself.",
+                          description_vi="1 nếu Base tự điền giá trị trường."),
+    "lead_type": nullable("string", en="Kind of lead input the field belongs to.",
+                          description_vi="Loại dữ liệu lead mà trường thuộc về."),
     "service_id": nullable("string", en="Service the field belongs to.", description_vi="Service chứa trường."),
     "id": nullable("string", en="Field id.", description_vi="Id trường."),
     "name": nullable("string", en="Field label.", description_vi="Tên hiển thị của trường."),
@@ -87,23 +102,26 @@ LEAD = ExtapiConnector(
     scopes="access to the lead application",
     password=True,
     body_fields=(
-        # Documented as the acting user: required by service/get.fields and
-        # service/get.stages, and the person whose view of mail entries
-        # `lead/feed/list` returns. Either form works (measured: mytest01).
+        # Documented as the acting user, and once required by
+        # service/get.fields and service/get.stages. Optional since
+        # 2026-11-21: on base.com.vn every endpoint (get.fields, get.stages,
+        # lead/list, lead/feed/list) returned the same rows with it, empty
+        # or absent. Still sent when set, for a workspace where it matters.
         BodyField(
             name="username",
             title="Read as username",
             title_vi="Đọc dữ liệu theo username",
             description=(
-                "The Base username the connector reads as, without @. Field and stage definitions require it, "
-                "and lead activity includes this user's mail entries. The user "
-                "must be active in this workspace."
+                "Optional. The Base username the connector reads as, without @. "
+                "When set, lead activity can include this user's mail entries. "
+                "The user must be active in this workspace."
             ),
             description_vi=(
-                "Username Base mà connector dùng để đọc (không có @). Bắt buộc để đọc định nghĩa trường và "
-                "giai đoạn; hoạt động của lead sẽ gồm cả email của user này. "
+                "Không bắt buộc. Username Base mà connector dùng để đọc (không có @). "
+                "Khi nhập, hoạt động của lead có thể gồm cả email của user này. "
                 "User phải đang hoạt động trong workspace."
             ),
+            required=False,
         ),
     ),
     streams=(
@@ -195,6 +213,47 @@ LEAD = ExtapiConnector(
                 "status": nullable("integer", en="1 active.", description_vi="1 đang hoạt động."),
             },
         ),
+        # Label and status definitions per service. Empty on every service
+        # when measured on 2026-10-22; on 2026-11-21 (base.com.vn) labels
+        # held 5 and 8, statuses 5 per service. A lead carries label ids in
+        # `labels` and a status key in `status`; these name them.
+        # `service/get.segments` still returned nothing, so it is not a stream.
+        ExtapiStream(
+            name="service_label",
+            path="service/get.labels",
+            extract=("labels",),
+            primary_key=("service_id", "id"),
+            body={"id": "{{ stream_partition.service_id }}"},
+            parent=_PER_SERVICE,
+            properties={
+                "service_id": nullable("string", en="Service the label belongs to.",
+                                       description_vi="Service chứa nhãn."),
+                "id": nullable("string", en="Label id, as listed in a lead's labels.",
+                               description_vi="Id nhãn, như trong labels của lead."),
+                "name": nullable("string", en="Label name.", description_vi="Tên nhãn."),
+                "color": nullable("string", en="Display colour.", description_vi="Màu hiển thị."),
+                "order": nullable("integer", en="Position of the label.", description_vi="Thứ tự nhãn."),
+            },
+        ),
+        ExtapiStream(
+            name="service_status",
+            path="service/get.statuses",
+            extract=("statuses",),
+            primary_key=("service_id", "id"),
+            body={"id": "{{ stream_partition.service_id }}"},
+            parent=_PER_SERVICE,
+            properties={
+                "service_id": nullable("string", en="Service the status belongs to.",
+                                       description_vi="Service chứa trạng thái."),
+                "id": nullable("string", en="Status id.", description_vi="Id trạng thái."),
+                "key": nullable("string", en="Status key, as in a lead's status (open, nurture…); "
+                                "join a lead on (service_id, key), not id.",
+                                description_vi="Khóa trạng thái, như status của lead (open, nurture…); "
+                                "nối với lead theo (service_id, key), không theo id."),
+                "label": nullable("string", en="Status name as shown.", description_vi="Tên trạng thái hiển thị."),
+                "color": nullable("string", en="Display colour.", description_vi="Màu hiển thị."),
+            },
+        ),
         ExtapiStream(
             name="lead",
             path="lead/list",
@@ -242,6 +301,18 @@ LEAD = ExtapiConnector(
                 "is_mql": nullable("integer", "boolean", en="1 when marketing-qualified.",
                                    description_vi="1 nếu lead đạt chuẩn marketing (MQL)."),
                 "score": nullable("number", en="Lead score.", description_vi="Điểm lead."),
+                # Measured 2026-11-21 on base.com.vn (24 leads): returned with
+                # no column for them.
+                "priority_band": nullable("string", en="Priority band from the score, e.g. cold, warm, hot.",
+                                          description_vi="Mức ưu tiên theo điểm, ví dụ cold, warm, hot."),
+                "content": nullable("string", en="Description of the lead.", description_vi="Mô tả lead."),
+                "anonymous_id": nullable("string", en="Visitor id before the lead was identified.",
+                                         description_vi="Id khách truy cập trước khi được nhận diện."),
+                "source_gid": nullable("string", en="Global id of the source.", description_vi="Id toàn cục của nguồn."),
+                "collections": nullable("array", en="Collections the lead is in.",
+                                        description_vi="Các bộ sưu tập chứa lead."),
+                "process_ids": nullable("array", en="Ids of processes running on the lead.",
+                                        description_vi="Id các quy trình đang chạy trên lead."),
                 "event_type": nullable("string", en="How the lead was captured.", description_vi="Cách lead được ghi nhận."),
                 "ext_id": nullable("string", en="Id in the originating system.", description_vi="Id ở hệ thống nguồn."),
                 "profile_id": nullable("string", en="Customer profile id.", description_vi="Id hồ sơ khách hàng."),
@@ -321,6 +392,16 @@ LEAD = ExtapiConnector(
             # One mark for the stream: a partition is one lead's history.
             incremental=Incremental(candidates=("since", "last_update"), global_cursor=True),
             properties={
+                # Measured 2026-11-21 on base.com.vn (47 entries): returned with no column.
+                "data": nullable("object", en="Extra data of the entry, e.g. the action taken.", description_vi="Dữ liệu bổ sung của hoạt động, ví dụ hành động đã làm."),
+                "date_index": nullable("integer", en="Day of the entry as YYMMDD.", description_vi="Ngày của hoạt động dạng YYMMDD."),
+                "linked_gids": nullable("array", items={"type": "string"}, en="Global ids of the objects the entry links to.", description_vi="Id toàn cục của các đối tượng gắn với hoạt động."),
+                "source_header": nullable("object", en="The lead the entry is about: app, gid, link, name.", description_vi="Lead mà hoạt động gắn với: app, gid, đường dẫn, tên."),
+                "attachment": nullable("object", en="Attachment of the entry, if any.", description_vi="Tệp đính kèm của hoạt động, nếu có."),
+                "ext_service_id": nullable("string", en="Id of an external service the entry came from.", description_vi="Id dịch vụ bên ngoài tạo ra hoạt động."),
+                "ext_service_header": nullable("object", en="Details of that external service.", description_vi="Thông tin dịch vụ bên ngoài đó."),
+                "form": nullable("array", en="Field values recorded with the entry.", description_vi="Giá trị trường ghi kèm hoạt động."),
+                "updates": nullable("array", en="Changes the entry records.", description_vi="Các thay đổi mà hoạt động ghi lại."),
                 "lead_id": nullable("string", en="Lead the entry belongs to.", description_vi="Lead mà hoạt động thuộc về."),
                 "id": nullable("string", en="Entry id.", description_vi="Id hoạt động."),
                 "name": nullable("string", en="Title.", description_vi="Tiêu đề."),
