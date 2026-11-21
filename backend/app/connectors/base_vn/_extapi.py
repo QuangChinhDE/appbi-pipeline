@@ -146,6 +146,8 @@ class PageNumber:
     page_param: str = "page"
     size_param: str = "limit"
     start: int = 0
+    #: Whether the first request carries the page number too.
+    on_first_request: bool = True
 
 
 @dataclass(frozen=True)
@@ -241,6 +243,10 @@ class ExtapiStream:
     keyset: Keyset | None = None
     #: Or record-offset paging. At most one of the five.
     offset: Offset | None = None
+    #: Send the body form-urlencoded instead of JSON. Dataset's
+    #: `dataset/records` reads its paging only from a form body: the same
+    #: `page` in JSON returned nothing (measured 2026-11-21 on base.com.vn).
+    form: bool = False
 
 
 @dataclass(frozen=True)
@@ -318,6 +324,11 @@ class ExtapiConnector:
                                      stream.keyset, stream.offset)) > 1:
                 raise ValueError(
                     f"{self.app}.{stream.name}: only one paging scheme per stream")
+            if stream.form and (stream.incremental or stream.paginate or stream.before
+                                or stream.keyset or stream.offset):
+                raise ValueError(
+                    f"{self.app}.{stream.name}: a form body supports page-number paging "
+                    "only; the other pagers and the cursor inject into a JSON body")
             if stream.parent and stream.parent.changed_since:
                 parent = self.stream(stream.parent.stream)
                 if not parent.incremental or stream.parent.changed_since not in parent.incremental.candidates:
@@ -424,7 +435,7 @@ def _requester(connector: ExtapiConnector, stream: ExtapiStream) -> dict[str, An
             "X-API-PASSWORD": "{{ config.get('api_password') or '' }}",
             "User-Agent": USER_AGENT,
         },
-        "request_body_json": {
+        ("request_body_data" if stream.form else "request_body_json"): {
             **{f.name: "{{ config['" + f.name + "'] }}" for f in connector.body_fields},
             **stream.body,
             **_keyset_body(stream),
@@ -495,23 +506,24 @@ def _paginator(stream: ExtapiStream) -> dict[str, Any]:
         }
     if stream.pages:
         pages = stream.pages
+        target = "body_data" if stream.form else "body_json"
         return {
             "type": "DefaultPaginator",
             "page_size_option": {
                 "type": "RequestOption",
                 "field_name": pages.size_param,
-                "inject_into": "body_json",
+                "inject_into": target,
             },
             "page_token_option": {
                 "type": "RequestOption",
                 "field_name": pages.page_param,
-                "inject_into": "body_json",
+                "inject_into": target,
             },
             "pagination_strategy": {
                 "type": "PageIncrement",
                 "page_size": pages.size,
                 "start_from_page": pages.start,
-                "inject_on_first_request": True,
+                "inject_on_first_request": pages.on_first_request,
             },
         }
     if stream.offset:
