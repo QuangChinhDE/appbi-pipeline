@@ -340,3 +340,55 @@ def test_workflow_v3_asks_for_the_key_password() -> None:
 def test_bpm_offers_the_column_its_filter_reads() -> None:
     """`updated_at_from` filters on `updated_at`; it is the natural cursor."""
     assert "updated_at" in BY_KEY["source-base-bpm"].stream("job").incremental.candidates
+
+
+MEASURED_COLUMNS.update({
+    ("source-base-lead", "lead"): {
+        "priority_band", "content", "anonymous_id", "source_gid", "collections", "process_ids"},
+    ("source-base-lead", "lead_feed"): {
+        "data", "date_index", "linked_gids", "source_header", "attachment", "ext_service_id",
+        "ext_service_header", "form", "updates"},
+    ("source-base-lead", "service_field"): {"code", "label", "options", "scope"},
+    ("source-base-lead", "service_system_field"): {"data", "generated", "lead_type"},
+})
+
+
+@pytest.mark.parametrize("key,stream", [k for k in sorted(MEASURED_COLUMNS) if k[0] == "source-base-lead"],
+                         ids=lambda v: str(v))
+def test_every_measured_lead_field_has_a_column(key, stream) -> None:
+    declared = set(BY_KEY[key].stream(stream).properties)
+    assert MEASURED_COLUMNS[(key, stream)] <= declared, MEASURED_COLUMNS[(key, stream)] - declared
+
+
+def test_lead_username_is_optional_and_never_looked_up_bare() -> None:
+    """Every Lead endpoint returned the same rows with `username` set, empty or
+    absent (measured 2026-11-21); a source without it must compile to a body
+    that does not fail on the missing key."""
+    from app.connectors.base_vn._extapi import connection_specification
+
+    lead = BY_KEY["source-base-lead"]
+    assert "username" not in connection_specification(lead)["required"]
+    for name, stream in compile_manifest(lead)["definitions"]["streams"].items():
+        assert stream["retriever"]["requester"]["request_body_json"]["username"] == (
+            "{{ config.get('username') or '' }}"), name
+
+
+def test_a_required_body_field_still_compiles_as_before() -> None:
+    """Only an optional field changes form; Project's required `user_id` must
+    still be looked up directly so a missing value fails loudly."""
+    for connector in ALL:
+        for field in connector.body_fields:
+            if not field.required:
+                continue
+            for name, stream in compile_manifest(connector)["definitions"]["streams"].items():
+                body = stream["retriever"]["requester"].get("request_body_json") or \
+                    stream["retriever"]["requester"].get("request_body_data")
+                assert body[field.name] == "{{ config['" + field.name + "'] }}", (connector.app, name)
+
+
+def test_lead_names_its_labels_and_statuses() -> None:
+    lead = BY_KEY["source-base-lead"]
+    assert lead.stream("service_label").path == "service/get.labels"
+    assert lead.stream("service_status").path == "service/get.statuses"
+    assert {"id", "name"} <= set(lead.stream("service_label").properties)
+    assert {"key", "label"} <= set(lead.stream("service_status").properties)
