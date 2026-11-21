@@ -246,8 +246,10 @@ LEAD = ExtapiConnector(
                 "service_id": nullable("string", en="Service the status belongs to.",
                                        description_vi="Service chứa trạng thái."),
                 "id": nullable("string", en="Status id.", description_vi="Id trạng thái."),
-                "key": nullable("string", en="Status key, as in a lead's status (open, nurture…).",
-                                description_vi="Khóa trạng thái, như status của lead (open, nurture…)."),
+                "key": nullable("string", en="Status key, as in a lead's status (open, nurture…); "
+                                "join a lead on (service_id, key), not id.",
+                                description_vi="Khóa trạng thái, như status của lead (open, nurture…); "
+                                "nối với lead theo (service_id, key), không theo id."),
                 "label": nullable("string", en="Status name as shown.", description_vi="Tên trạng thái hiển thị."),
                 "color": nullable("string", en="Display colour.", description_vi="Màu hiển thị."),
             },

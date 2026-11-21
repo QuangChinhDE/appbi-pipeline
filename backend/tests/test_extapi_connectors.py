@@ -370,7 +370,7 @@ def test_lead_username_is_optional_and_never_looked_up_bare() -> None:
     assert "username" not in connection_specification(lead)["required"]
     for name, stream in compile_manifest(lead)["definitions"]["streams"].items():
         assert stream["retriever"]["requester"]["request_body_json"]["username"] == (
-            "{{ config.get('username') or '' }}"), name
+            "{{ config.get('username') or None }}"), name
 
 
 def test_a_required_body_field_still_compiles_as_before() -> None:

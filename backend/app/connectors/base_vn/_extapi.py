@@ -437,9 +437,9 @@ def _requester(connector: ExtapiConnector, stream: ExtapiStream) -> dict[str, An
         },
         ("request_body_data" if stream.form else "request_body_json"): {
             **{f.name: ("{{ config['" + f.name + "'] }}" if f.required
-                        # An optional setting left empty is sent empty, not
-                        # looked up and failed on.
-                        else "{{ config.get('" + f.name + "') or '' }}")
+                        # An optional setting left empty is left out: it
+                        # renders None, which the CDK drops from the body.
+                        else "{{ config.get('" + f.name + "') or None }}")
                for f in connector.body_fields},
             **stream.body,
             **_keyset_body(stream),
