@@ -461,7 +461,10 @@ SALES = ExtapiConnector(
             body={"id": "{{ stream_partition.deal_id }}"},
             parent=Parent(stream="deal", partition_field="deal_id", stamp=True,
                           changed_since="updated_at"),
-            incremental=Incremental(candidates=("since", "last_update"), global_cursor=True),
+            # `last_update` only: `since` is when the work happened, so a
+            # meeting logged after the sync but dated before it would sit
+            # under the mark and be dropped by the client-side filter.
+            incremental=Incremental(candidates=("last_update",), global_cursor=True),
             properties={
                 "id": nullable("string", en="Activity id.", description_vi="Id hoạt động."),
                 "deal_id": nullable("string", en="Deal the activity belongs to.",

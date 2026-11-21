@@ -239,3 +239,21 @@ def test_a_throttled_call_waits_for_the_quota_window(connector) -> None:
             f"{connector.app}.{name}")
         assert any(f.get("action") == "RATE_LIMITED" and 429 in f.get("http_codes", [])
                    for f in handler["response_filters"]), f"{connector.app}.{name}"
+
+
+@pytest.mark.parametrize("connector", ALL, ids=IDS)
+def test_a_missing_scope_is_named(connector) -> None:
+    """The gateway answers `insufficient_scope` with the missing scopes in
+    `scopes`; the bare code told the reader nothing to fix."""
+    for name, stream in compile_manifest(connector)["definitions"]["streams"].items():
+        filters = stream["retriever"]["requester"]["error_handler"]["response_filters"]
+        message = next(f["error_message"] for f in filters
+                       if "response.get('status') == 0" in f.get("predicate", ""))
+        assert "insufficient_scope" in message and "response.get('scopes')" in message, (
+            f"{connector.app}.{name}")
+
+
+def test_deal_activity_cursor_is_never_when_the_work_happened() -> None:
+    """`since` can be backdated past the mark and silently dropped."""
+    stream = BY_KEY["source-base-sales"].stream("deal_activity")
+    assert stream.incremental.candidates == ("last_update",)

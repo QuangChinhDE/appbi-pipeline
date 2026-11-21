@@ -375,8 +375,12 @@ def _error_handler(connector: ExtapiConnector) -> dict[str, Any]:
                     # "No active user with this username in this workspace"
                     # arrived there and the reader saw only "invalid_data".
                     "{% if response.get('errors') %} {{ response.get('errors') }}{% endif %}"
-                    "{% if response.get('error') == 'scope_required' %}"
+                    # `insufficient_scope` (measured 2026-11-21 on
+                    # base.com.vn) names the missing scopes in `scopes`.
+                    "{% if response.get('error') in ('scope_required', 'insufficient_scope') %}"
                     f" Re-issue the API key with {connector.scopes}."
+                    "{% if response.get('scopes') %} Missing: "
+                    "{{ response.get('scopes') | join(', ') }}.{% endif %}"
                     "{% elif response.get('error') == 'unauthorized' %}"
                     " Check the API key, and that the domain matches the Base "
                     "installation that issued it."
