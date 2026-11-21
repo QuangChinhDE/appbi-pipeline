@@ -321,3 +321,33 @@ def test_workflow_list_declares_no_page_size() -> None:
     paginator = compile_manifest(WORKFLOW)["definitions"]["streams"]["workflow"]["retriever"]["paginator"]
     assert "page_size_option" not in paginator
     assert "page_size" not in paginator["pagination_strategy"]
+
+
+# ── Goal 1.0 ───────────────────────────────────────────────────────────────
+
+def test_goal_streams_follow_the_measured_api() -> None:
+    from app.connectors.base_vn import GOAL
+    streams = compile_manifest(GOAL)["definitions"]["streams"]
+    assert set(streams) == {"cycle", "goal", "target", "kr", "checkin"}
+    # Children are addressed by the cycle's path, not its id.
+    for name in ("goal", "target", "kr", "checkin"):
+        retriever = streams[name]["retriever"]
+        parent = retriever["partition_router"]["parent_stream_configs"][0]
+        assert parent["parent_key"] == "path"
+        assert "path" in retriever["requester"]["request_body_data"]
+    # get.full cuts goals at 1000 unless a limit is sent.
+    assert streams["goal"]["retriever"]["requester"]["request_body_data"]["limit"] == "100000"
+    # krs / checkins: page from 1, no size parameter (all are ignored).
+    for name in ("kr", "checkin"):
+        paginator = streams[name]["retriever"]["paginator"]
+        assert "page_size_option" not in paginator
+        assert paginator["pagination_strategy"]["start_from_page"] == 1
+        assert "page_size" not in paginator["pagination_strategy"]
+
+
+def test_goal_does_not_offer_reviews() -> None:
+    """`cycle/reviews` answers the key results, so a review stream would
+    silently duplicate `kr` under another name."""
+    from app.connectors.base_vn import GOAL
+    assert "review" not in {s.name for s in GOAL.streams}
+    assert GOAL.token_field == "access_token_v2"
