@@ -18,6 +18,7 @@ WORKFLOW_V3 = ExtapiConnector(
     key_help="Use an API key issued for the Workflow application as X-API-TOKEN.",
     key_help_vi="Dùng API key được cấp cho ứng dụng Workflow trong header X-API-TOKEN.",
     scopes="read access to the workflow application",
+    password=True,
     streams=(
         ExtapiStream(
         name="workflow", path="workflows/get", extract=("workflows",), primary_key=("id",), pages=_PAGE,
@@ -42,6 +43,19 @@ WORKFLOW_V3 = ExtapiConnector(
             # `updated_from` was measured as a server filter for `last_update`.
             incremental=Incremental(candidates=("since", "last_update"), request_param="updated_from"),
             properties={
+                # Measured 2026-11-21 on base.com.vn (779 jobs): returned by
+                # jobs/get but missing from the schema, so no column was made.
+                "owner_id": nullable("integer", en="User id of the job owner.", description_vi="User id người phụ trách job."),
+                "username": nullable("string", en="Username of the job owner.", description_vi="Username người phụ trách job."),
+                "creator_username": nullable("string", en="Username of who created the job.", description_vi="Username người tạo job."),
+                "tags": nullable("array", items={"type": "string"}, en="Tag ids on the job.", description_vi="Id các tag gắn với job."),
+                "stage_start": _TIME("When the job entered its current stage, Unix seconds.", description_vi="Thời điểm job vào giai đoạn hiện tại, Unix timestamp (giây)."),
+                "stage_deadline": _TIME("Deadline of the current stage, Unix seconds.", description_vi="Hạn chót của giai đoạn hiện tại, Unix timestamp (giây)."),
+                "stage_export": nullable("object", en="Current stage: id, name, metatype, workflow_id.", description_vi="Giai đoạn hiện tại: id, tên, metatype, workflow_id."),
+                "workflow_export": nullable("object", en="Workflow of the job: id and name.", description_vi="Workflow chứa job: id và tên."),
+                "on_failed": nullable("object", en="Failure details: stage, failed reason id and name.", description_vi="Thông tin thất bại: giai đoạn, id và tên lý do thất bại."),
+                "moves": nullable("array", en="Stage moves of the job (action, stage, time).", description_vi="Lịch sử chuyển giai đoạn của job (hành động, giai đoạn, thời điểm)."),
+                "form": nullable("array", en="Custom field values: id, code, name, type, value.", description_vi="Giá trị trường tùy chỉnh: id, code, tên, kiểu, giá trị."),
                 "id": nullable("string", en="Job identifier.", description_vi="Định danh job."),
                 "legacy_id": nullable("integer", en="Legacy numeric identifier.", description_vi="Định danh số của hệ thống cũ."),
                 "name": nullable("string", en="Job title.", description_vi="Tiêu đề job."),
@@ -72,6 +86,14 @@ WORKFLOW_V3 = ExtapiConnector(
             # The endpoint has no observed time filter; filtering occurs client-side.
             incremental=Incremental(candidates=("since", "last_update")),
             properties={
+                # Measured 2026-11-21 on base.com.vn (419 stages): returned by
+                # workflow/stages but missing from the schema.
+                "backward": nullable("object", en="Whether and to which stages a job may move back.", description_vi="Cho phép quay lại giai đoạn trước và các giai đoạn được quay lại."),
+                "deadline_adjustable": nullable("integer", en="1 if the stage deadline may be changed.", description_vi="1 nếu được chỉnh hạn chót của giai đoạn."),
+                "default_followers": nullable("array", items=_USER_IDS, en="User ids following jobs in this stage by default.", description_vi="User id mặc định theo dõi job ở giai đoạn này."),
+                "skip_holidays": nullable("integer", en="1 if holidays are skipped when counting the deadline.", description_vi="1 nếu bỏ qua ngày nghỉ khi tính hạn chót."),
+                "todos": nullable("array", en="Checklist items of the stage.", description_vi="Danh sách việc cần làm của giai đoạn."),
+                "form": nullable("array", en="Field definitions of the stage: id, code, name, type, required.", description_vi="Định nghĩa trường của giai đoạn: id, code, tên, kiểu, bắt buộc."),
                 "id": nullable("string", en="Stage identifier.", description_vi="Định danh giai đoạn."),
                 "legacy_id": nullable("integer", en="Legacy numeric identifier.", description_vi="Định danh số của hệ thống cũ."),
                 "workflow_id": nullable("string", en="Parent workflow identifier.", description_vi="Định danh workflow cha."),
