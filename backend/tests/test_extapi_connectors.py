@@ -49,11 +49,20 @@ def test_cursor_candidates_are_real_columns(connector) -> None:
 
 @pytest.mark.parametrize("connector", ALL, ids=IDS)
 def test_nothing_is_stamped_as_a_cursor(connector) -> None:
-    """The only field added to a record is its parent id; a cursor column is
-    never manufactured."""
+    """The only fields added to a record are its parent id and a declared fold
+    of its own values; a cursor column is never manufactured."""
     for name, stream in compile_manifest(connector)["definitions"]["streams"].items():
+        declared = connector.stream(name)
         for transformation in stream.get("transformations", []):
+            if transformation["type"] == "RemoveFields":
+                assert declared.fold, f"{connector.app}.{name}: removes fields without a fold"
+                continue
             for added in transformation["fields"]:
+                if declared.fold and added["path"] == [declared.fold.into]:
+                    # Built from the record's own keys, and never a cursor.
+                    assert not declared.incremental or (
+                        declared.fold.into not in declared.incremental.candidates), name
+                    continue
                 assert "stream_partition." in added["value"], f"{connector.app}.{name}"
 
 
@@ -392,3 +401,53 @@ def test_lead_names_its_labels_and_statuses() -> None:
     assert lead.stream("service_status").path == "service/get.statuses"
     assert {"id", "name"} <= set(lead.stream("service_label").properties)
     assert {"key", "label"} <= set(lead.stream("service_status").properties)
+
+
+def test_dataset_record_folds_every_form_key_into_one_column() -> None:
+    """Each record stays one row: `form_<id>` keys become `form` =
+    [{field, value}], added before the source keys are removed."""
+    stream = compile_manifest(BY_KEY["source-base-dataset"])["definitions"]["streams"]["record"]
+    add, remove = stream["transformations"]
+    assert add["type"] == "AddFields" and add["fields"][0]["path"] == ["form"]
+    assert "k.startswith('form_')" in add["fields"][0]["value"]
+    assert remove == {"type": "RemoveFields", "field_pointers": [["form_*"]]}
+    schema = stream["schema_loader"]["schema"]["properties"]["form"]
+    assert set(schema["items"]["properties"]) == {"field", "value"}
+
+
+def test_a_fold_must_land_in_a_declared_column() -> None:
+    from dataclasses import replace
+
+    from app.connectors.base_vn._extapi import Fold
+
+    dataset = BY_KEY["source-base-dataset"]
+    bad = tuple(replace(s, fold=Fold(prefix="form_", into="undeclared")) if s.name == "record" else s
+                for s in dataset.streams)
+    with pytest.raises(ValueError, match="fold"):
+        replace(dataset, streams=bad).validate()
+
+
+def test_fold_template_names_by_code_then_id_and_keeps_odd_values() -> None:
+    """Rendered with plain Jinja (the CDK uses Jinja too, then reads the
+    output back as a Python literal)."""
+    import ast
+
+    from jinja2 import Environment
+
+    from app.connectors.base_vn._extapi import Fold
+
+    record = {
+        "id": "r", "form": ["a"],
+        "form_a": {"id": "a", "code": "ngay", "value": 1786665600},
+        "form_b": {"id": "b", "code": "", "value": "O'Neil \"q\"\nDòng 2"},
+        "form_c": {"id": "c", "code": "lnk", "value": [{"id": "z"}]},
+        "form_d": "not an object",
+        "formula": 1,
+    }
+    rendered = Environment().from_string(Fold(prefix="form_", into="form").template()).render(record=record)
+    assert ast.literal_eval(rendered) == [
+        {"field": "ngay", "value": 1786665600},
+        {"field": "b", "value": "O'Neil \"q\"\nDòng 2"},
+        {"field": "lnk", "value": [{"id": "z"}]},
+        {"field": "d", "value": "not an object"},
+    ]
