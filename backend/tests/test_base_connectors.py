@@ -338,3 +338,72 @@ def test_goal_reads_each_cycle_by_path_without_a_username() -> None:
         body = stream["retriever"]["requester"]["request_body_data"]
         assert "username" not in body
         assert set(body) >= {"access_token_v2"}
+
+
+# ── Income ─────────────────────────────────────────────────────────────────
+# Measured 2026-11-23 on income.base.vn: see `finance.py`.
+
+def _income_streams() -> dict:
+    from app.connectors.base_vn.finance import INCOME
+    return compile_manifest(INCOME)["definitions"]["streams"]
+
+
+def test_income_pages_from_one() -> None:
+    """No page, `page=0` and `page=1` all answer the first page; starting at 0
+    read it twice on every sync."""
+    for name in ("income", "inflow", "income_item_line", "income_payment",
+                 "inflow_payment", "income_estimate", "inflow_item_line"):
+        strategy = _income_streams()[name]["retriever"]["paginator"]["pagination_strategy"]
+        assert strategy["start_from_page"] == 1, name
+        assert strategy["inject_on_first_request"] is False, name
+
+
+@pytest.mark.parametrize("name", ["income_item_line", "inflow_item_line", "income_payment",
+                                  "inflow_payment", "income_estimate"])
+def test_income_sibling_arrays_stop_on_an_empty_page(name: str) -> None:
+    """500 incomes came with 315 payments: a declared page size ended the
+    sibling streams after page one. They declare none and send `limit` as a
+    plain body field."""
+    retriever = _income_streams()[name]["retriever"]
+    assert "page_size" not in retriever["paginator"]["pagination_strategy"]
+    assert "page_size_option" not in retriever["paginator"]
+    assert retriever["requester"]["request_body_data"]["limit"] == "500"
+
+
+def test_income_documents_page_by_their_size() -> None:
+    for name in ("income", "inflow"):
+        paginator = _income_streams()[name]["retriever"]["paginator"]
+        assert paginator["pagination_strategy"]["page_size"] == 500
+        assert paginator["page_size_option"]["field_name"] == "limit"
+
+
+@pytest.mark.parametrize("name", ["income_customer", "inflow_customer"])
+def test_income_customers_are_one_full_read(name: str) -> None:
+    """Every page of every window returned all 7,546 customers; read per page
+    and appended, the table reached 62 million rows."""
+    stream = _income_streams()[name]
+    retriever = stream["retriever"]
+    assert "incremental_sync" not in stream
+    assert retriever["paginator"] == {"type": "NoPagination"}
+    body = retriever["requester"]["request_body_data"]
+    assert body["limit"] == "1"
+    assert body["updated_from"] == body["updated_to"]
+
+
+@pytest.mark.parametrize("name", ["inflow_code", "inflow_code_group", "revenue_unit", "revenue_center"])
+def test_income_reference_data_is_full_refresh(name: str) -> None:
+    """These endpoints ignore the time filter."""
+    stream = _income_streams()[name]
+    assert "incremental_sync" not in stream
+    assert stream["retriever"]["paginator"] == {"type": "NoPagination"}
+
+
+def test_income_payments_cursor_on_since() -> None:
+    """Payments carry `since` and no `last_update`."""
+    for name in ("income_payment", "inflow_payment"):
+        assert _income_streams()[name]["incremental_sync"]["cursor_field"] == "since"
+
+
+def test_income_sends_the_v2_token() -> None:
+    body = _income_streams()["income"]["retriever"]["requester"]["request_body_data"]
+    assert "access_token_v2" in body and "access_token" not in body

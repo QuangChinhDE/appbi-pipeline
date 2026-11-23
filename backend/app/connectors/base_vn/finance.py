@@ -1,62 +1,97 @@
 """Income — revenue, and the documents that record it.
 
-This is where the old manifest cost the most. Fifteen streams read six distinct
-endpoints; eleven of them read just two:
+Measured 2026-11-23 against `income.base.vn/extapi/v1` (28,580 incomes,
+28,486 inflows, 7,546 customers, 186 inflow codes).
 
-    /incomes/last.update   6 streams
-    /inflows/last.update   5 streams
+How the two document endpoints answer
+-------------------------------------
 
-Base returns one document per call containing `incomes`, `payments`,
-`customers`, `estimates` and `income_item_lines` together, and each stream
-crawled the whole paginated result to pick a different array out of it. So a
-sync fetched the same bytes eleven times.
+`incomes/last.update` and `inflows/last.update` page their *documents* and
+return, beside each page, sibling arrays for just those documents:
 
-Airbyte's declarative framework gives one HTTP request per stream, so a stream
-per array is the only way to land these as separate tables. That much is
-unavoidable. What *was* avoidable is reading the same array twice, which the old
-manifest did:
+    incomes/last.update   incomes, income_item_lines, inflows, payments,
+                          estimates, customers, num_items
+    inflows/last.update   inflows, inflow_item_lines, incomes, payments,
+                          customers, num_items
 
-    income_inflow   ->  `inflows` out of /incomes/last.update
-    inflow          ->  `inflows` out of /inflows/last.update
-    inflow_income   ->  `incomes` out of /inflows/last.update
-    income          ->  `incomes` out of /incomes/last.update
+* `limit` is honoured up to 500; 1000 still returns 500.
+* No `page`, `page=0` and `page=1` all return the same first page. Page 2 is
+  the second. So numbering starts at 1: starting the paginator at 0 read the
+  first page twice on every sync.
+* The sibling arrays are not page-sized -- 500 incomes came with 315 payments
+  -- so stopping on a short page of payments ended `income_payment` after
+  page one. A sibling stream declares no page size and stops on the first
+  page that yields nothing; the CDK gives a paginator no way to see the page
+  number or the document count, so this is the only stop it can express.
+* `updated_from` / `updated_to` filter the documents and their siblings, but
+  **not `customers`**: every page of every window returns all 7,546. Read
+  per page and appended, that is how a 7,545-customer table reached 62 million
+  rows. Customers are therefore read with one call over an empty window and
+  `limit=1`, and replaced on every sync.
+* `inflowcodes/get` and `inflowcodegroups/get` ignore the time filter (186
+  and 7 rows for any window), so they are replaced on every sync too.
+* `payments` carry `since` and no `last_update`; their cursor is `since`.
 
-`income_inflow` and `inflow_income` are the same entities as `inflow` and
-`income`, taken from the wrong endpoint -- an inflow listed inside an income
-document is the same inflow, minus whatever the inflow endpoint returns that
-the income endpoint does not. Both are gone. Nothing is lost: the streams that
-remain read those entities from the endpoints that own them.
+Not read, on purpose: `incomes` inside `inflows/last.update` and `inflows`
+inside `incomes/last.update` (the old `inflow_income` / `income_inflow`). They
+are the same entities as `income` / `inflow` -- the same schema, no column
+linking one side to the other -- reached through the other endpoint.
+The links themselves are on the payments (`income_id`, `inflow_id`).
 
-Eleven crawls of two endpoints becomes nine. Not a triumph, but it is two full
-paginated crawls of a customer's revenue history per sync, and the data was
-already there.
+The token travels as `access_token_v2` in the form body. A key needs no
+password here.
 """
 
 from __future__ import annotations
 
 from ._shared import BaseConnector, Incremental, Stream
 
-# Income runs on `extapi/v1`, not `publicapi/v2`, and that older API differs in
-# two ways that both had to be found against the live service:
-#
-#   ?updated_from=0            -> code 0, "Updated from param is required"
-#   body updated_from=0        -> code 0, "Updated to param is required"
-#   body updated_from + updated_to -> code 1, records
-#
-# So the bounds go in the form body, and the range has to be closed. Until this
-# was fixed the connector sent `updated_from` in the query string, Income
-# reported the parameter as missing, and the whole sync failed.
+# Income runs on `extapi/v1`, not `publicapi/v2`. The bounds go in the form
+# body and the range has to be closed: `?updated_from=0` is answered
+# "Updated from param is required", a lone body `updated_from` "Updated to
+# param is required".
 _INC = Incremental(end_param="updated_to", inject_into="body_data")
+_BY_SINCE = Incremental(field="since", end_param="updated_to", inject_into="body_data")
+
+#: The window both document endpoints require, closed and empty: no document
+#: falls in it, while `customers` still comes back whole.
+_EMPTY_WINDOW = {
+    "updated_from": "{{ now_utc().strftime('%s') }}",
+    "updated_to": "{{ now_utc().strftime('%s') }}",
+    "limit": "1",
+}
 
 
-def _income(name: str, collection: str, *, source: str = "incomes",
-            fields: dict[str, str] | None = None, note: str = "",
-            paginate: bool = True) -> Stream:
+def _document(name: str, collection: str, *, source: str,
+              incremental: Incremental = _INC,
+              fields: dict[str, str] | None = None, note: str = "") -> Stream:
+    """An array of a document endpoint.
+
+    The documents themselves page normally: a short page is the last. A
+    sibling array is not page-sized, so for it no page size is declared and
+    `limit` rides in the body as a plain field: the CDK then stops on the
+    first page that yields nothing, which is only past the last document.
+    """
+    if collection == source:
+        paging: dict = {"first_page": 1}
+    else:
+        paging = {"first_page": 1, "page_size_field": None, "body": {"limit": "500"}}
     return Stream(
         name=name, path=f"{source}/last.update",
         collection=("data", collection),
-        primary_key=("id",), incremental=_INC, paginate=paginate,
-        fields=fields or {}, note=note,
+        primary_key=("id",), incremental=incremental,
+        fields=fields or {}, note=note, **paging,
+    )
+
+
+def _customers(name: str, source: str) -> Stream:
+    return Stream(
+        name=name, path=f"{source}/last.update",
+        collection=("data", "customers"),
+        paginate=False, body=dict(_EMPTY_WINDOW),
+        fields={"name": "string"},
+        note="Every customer, in one call. The time filter does not apply "
+             "to customers, so this is a full read on every sync.",
     )
 
 
@@ -69,52 +104,45 @@ INCOME = BaseConnector(
     docs_url="https://documenter.getpostman.com/view/26402107/2s9YsGiYxE",
     streams=(
         # ── the two documents ───────────────────────────────────────────────
-        _income("income", "incomes",
-                fields={"name": "string", "customer_id": "string",
-                        "total": "number", "status": "string"},
-                note="Revenue documents."),
-        _income("inflow", "inflows", source="inflows",
-                fields={"name": "string", "customer_id": "string",
-                        "total": "number", "status": "string"},
-                note="Cash inflows."),
+        _document("income", "incomes", source="incomes",
+                  fields={"name": "string", "customer_id": "string",
+                          "total": "number", "status": "string"},
+                  note="Revenue documents."),
+        _document("inflow", "inflows", source="inflows",
+                  fields={"name": "string", "customer_id": "string",
+                          "total": "number", "status": "string"},
+                  note="Cash inflows."),
 
         # ── their line-level detail ─────────────────────────────────────────
-        _income("income_item_line", "income_item_lines",
-                fields={"income_id": "string", "amount": "number"},
-                note="Line items. The grain most revenue reporting needs."),
-        _income("inflow_item_line", "inflow_item_lines", source="inflows",
-                fields={"inflow_id": "string", "amount": "number"}),
-        _income("income_payment", "payments",
-                fields={"income_id": "string", "amount": "number"},
-                note="Payments against an income document. The old manifest "
-                     "sent a literal `limit: 500` here with pagination "
-                     "switched off, so an account with more than 500 payments "
-                     "lost the rest silently. Paginated now."),
-        _income("inflow_payment", "payments", source="inflows",
-                fields={"inflow_id": "string", "amount": "number"}),
-        _income("income_estimate", "estimates",
-                fields={"income_id": "string", "amount": "number"}),
+        _document("income_item_line", "income_item_lines", source="incomes",
+                  fields={"income_id": "string", "amount": "number"},
+                  note="Line items. The grain most revenue reporting needs."),
+        _document("inflow_item_line", "inflow_item_lines", source="inflows",
+                  fields={"inflow_id": "string", "amount": "number"}),
+        _document("income_payment", "payments", source="incomes", incremental=_BY_SINCE,
+                  fields={"income_id": "string", "amount": "number"},
+                  note="Payments against an income document; they link an "
+                       "income to the inflow that paid it."),
+        _document("inflow_payment", "payments", source="inflows", incremental=_BY_SINCE,
+                  fields={"inflow_id": "string", "amount": "number"}),
+        _document("income_estimate", "estimates", source="incomes",
+                  fields={"income_id": "string", "amount": "number"}),
 
-        # ── parties, as the documents report them ───────────────────────────
-        _income("income_customer", "customers",
-                fields={"name": "string"},
-                note="Customers as they appear on income documents. Base "
-                     "exposes no standalone customer endpoint -- `customers/get` "
-                     "and `clients/get` both 404 -- so this is the only route "
-                     "to them. Paginated now; it was not."),
-        _income("inflow_customer", "customers", source="inflows",
-                fields={"name": "string"}),
+        # ── parties ─────────────────────────────────────────────────────────
+        # Both endpoints return the same customers; each stream is kept so a
+        # pipeline that selected either keeps working.
+        _customers("income_customer", "incomes"),
+        _customers("inflow_customer", "inflows"),
 
-        # ── reference data ─────────────────────────────────────────────────
+        # ── reference data: short, unfiltered, replaced on every sync ──────
         Stream(
             name="inflow_code", path="inflowcodes/get",
-            collection=("data", "inflow_codes"), incremental=_INC,
+            collection=("data", "inflow_codes"),
             paginate=False, fields={"name": "string", "code": "string"},
-            note="A short enumeration; no pagination needed.",
         ),
         Stream(
             name="inflow_code_group", path="inflowcodegroups/get",
-            collection=("data", "inflow_code_groups"), incremental=_INC,
+            collection=("data", "inflow_code_groups"),
             paginate=False, fields={"name": "string"},
         ),
         Stream(
