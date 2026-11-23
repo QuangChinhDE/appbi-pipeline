@@ -453,3 +453,16 @@ def test_fold_template_names_by_code_then_id_and_keeps_odd_values() -> None:
         {"field": "lnk", "value": [{"id": "z"}]},
         {"field": "d", "value": "not an object"},
     ]
+
+
+@pytest.mark.parametrize("connector", ALL, ids=IDS)
+def test_every_extapi_connector_offers_the_key_password(connector) -> None:
+    """Keys issued with a password answer 401 without X-API-PASSWORD
+    (measured 2026-11-23 on Dataset and Workflow 3.0). A form that cannot
+    take the password makes such a key unusable, however correct it is."""
+    from app.connectors.base_vn._extapi import connection_specification
+
+    spec = connection_specification(connector)
+    assert "api_password" in spec["properties"], connector.app
+    assert spec["properties"]["api_password"].get("airbyte_secret") is True
+    assert "api_password" not in spec["required"], connector.app

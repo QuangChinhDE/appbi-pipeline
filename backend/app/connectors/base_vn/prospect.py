@@ -26,6 +26,9 @@ PROSPECT = ExtapiConnector(
     key_help="Use an API key issued for the Prospect application as X-API-TOKEN.",
     key_help_vi="Dùng API key được cấp cho ứng dụng Prospect trong header X-API-TOKEN.",
     scopes="read access to the prospect application",
+    # Keys on base.com.vn are issued with a password: without X-API-PASSWORD
+    # the gateway answers 401 unauthorized (measured 2026-11-23).
+    password=True,
     streams=(
         ExtapiStream("field", "field/list", ("fields",), ("id",), {
             "id": _ID, "code": nullable("string", en="Field code.", description_vi="Mã trường."),

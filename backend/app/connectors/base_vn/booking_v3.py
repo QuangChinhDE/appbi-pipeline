@@ -36,6 +36,9 @@ BOOKING_V3 = ExtapiConnector(
     key_help="Use an API key issued for the Booking application as X-API-TOKEN.",
     key_help_vi="Dùng API key được cấp cho ứng dụng Booking trong header X-API-TOKEN.",
     scopes="the booking.read scope",
+    # Keys on base.com.vn are issued with a password: without X-API-PASSWORD
+    # the gateway answers 401 unauthorized (measured 2026-11-23).
+    password=True,
     streams=(
         ExtapiStream(
             "booking", "booking/list", ("bookings",), ("id",),

@@ -75,6 +75,9 @@ DATASET = ExtapiConnector(
         "Settings. Key của BPM sẽ bị từ chối."
     ),
     scopes="read access to datasets",
+    # Keys on base.com.vn are issued with a password: without X-API-PASSWORD
+    # the gateway answers 401 unauthorized (measured 2026-11-23).
+    password=True,
     streams=(
         ExtapiStream(
             name="dataset",
