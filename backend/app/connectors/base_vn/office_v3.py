@@ -13,6 +13,10 @@ OFFICE_V3 = ExtapiConnector(
     summary_vi="Service văn bản và danh mục từ Base eOffice.", docs_url="https://data-service-api.vercel.app/",
     key_help="Use an API key issued for eOffice as X-API-TOKEN.",
     key_help_vi="Dùng API key được cấp cho eOffice trong header X-API-TOKEN.", scopes="read access to eOffice",
+    # Keys on base.com.vn are issued with a password: without X-API-PASSWORD
+    # Dataset and Workflow 3.0 answered 401 (measured 2026-11-23). Offered here
+    # by analogy -- same gateway -- not measured on this application.
+    password=True,
     body_fields=(BodyField("username", "Read as username", title_vi="Đọc theo username",
                            description="Active Base username used for eOffice reads, for example mytest01.",
                            description_vi="Username Base đang hoạt động dùng để đọc dữ liệu eOffice, ví dụ mytest01."),),

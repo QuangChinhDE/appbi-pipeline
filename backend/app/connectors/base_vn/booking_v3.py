@@ -36,6 +36,10 @@ BOOKING_V3 = ExtapiConnector(
     key_help="Use an API key issued for the Booking application as X-API-TOKEN.",
     key_help_vi="Dùng API key được cấp cho ứng dụng Booking trong header X-API-TOKEN.",
     scopes="the booking.read scope",
+    # Keys on base.com.vn are issued with a password: without X-API-PASSWORD
+    # Dataset and Workflow 3.0 answered 401 (measured 2026-11-23). Offered here
+    # by analogy -- same gateway -- not measured on this application.
+    password=True,
     streams=(
         ExtapiStream(
             "booking", "booking/list", ("bookings",), ("id",),

@@ -26,6 +26,10 @@ PROSPECT = ExtapiConnector(
     key_help="Use an API key issued for the Prospect application as X-API-TOKEN.",
     key_help_vi="Dùng API key được cấp cho ứng dụng Prospect trong header X-API-TOKEN.",
     scopes="read access to the prospect application",
+    # Keys on base.com.vn are issued with a password: without X-API-PASSWORD
+    # Dataset and Workflow 3.0 answered 401 (measured 2026-11-23). Offered here
+    # by analogy -- same gateway -- not measured on this application.
+    password=True,
     streams=(
         ExtapiStream("field", "field/list", ("fields",), ("id",), {
             "id": _ID, "code": nullable("string", en="Field code.", description_vi="Mã trường."),
