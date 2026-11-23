@@ -466,3 +466,7 @@ def test_every_extapi_connector_offers_the_key_password(connector) -> None:
     assert "api_password" in spec["properties"], connector.app
     assert spec["properties"]["api_password"].get("airbyte_secret") is True
     assert "api_password" not in spec["required"], connector.app
+    # And it is actually sent: a field nobody reads would pass the checks above.
+    for name, stream in compile_manifest(connector)["definitions"]["streams"].items():
+        headers = stream["retriever"]["requester"]["request_headers"]
+        assert headers["X-API-PASSWORD"] == "{{ config.get('api_password') or '' }}", (connector.app, name)

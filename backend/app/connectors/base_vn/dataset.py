@@ -76,7 +76,8 @@ DATASET = ExtapiConnector(
     ),
     scopes="read access to datasets",
     # Keys on base.com.vn are issued with a password: without X-API-PASSWORD
-    # the gateway answers 401 unauthorized (measured 2026-11-23).
+    # the gateway answers 401 unauthorized (measured 2026-11-23 on this
+    # connector and Workflow 3.0).
     password=True,
     streams=(
         ExtapiStream(
