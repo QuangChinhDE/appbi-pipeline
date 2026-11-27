@@ -29,9 +29,10 @@ the workspace from `since` / `last_update`.
 
 Custom field values arrive under per-field keys `form_<field id>`, each an
 object `{id, code, name, type, value}` -- 166 distinct keys over 43 datasets
-(2026-11-21). They are folded into one `form` column, `[{field, value}, ...]`
-with `field` the field's code (its id when it has none), so each record stays
-one row and the table keeps one shape however the datasets' fields change.
+(2026-11-21). They are folded, whole, into one `form` column,
+`[{id, code, name, type, value}, ...]`, so each record stays one row and the
+table keeps one shape however the datasets' fields change. The API's own
+`form` -- the list of those field ids -- is what that column replaces.
 """
 
 from __future__ import annotations
@@ -150,17 +151,21 @@ DATASET = ExtapiConnector(
                                           description_vi="User id của người cộng tác."),
                 "link": nullable("string", en="Path of the record in Base.",
                                  description_vi="Đường dẫn record trên Base."),
-                # Every `form_<field id>` key folded into one column, so a
-                # record stays one row whatever fields its dataset has.
-                # Replaces the API's own `form` (a list of the same field
-                # ids, each now carried as `field`).
+                # Every `form_<field id>` object folded, whole, into one
+                # column, so a record stays one row whatever fields its
+                # dataset has. Replaces the API's own `form` (a list of the
+                # same field ids, each now carried as `id`).
                 "form": nullable(
                     "array",
-                    en="Custom field values of the record: one {field, value} per field.",
-                    description_vi="Giá trị các trường tùy chỉnh của record: mỗi trường một {field, value}.",
+                    en="Custom field values of the record: one {id, code, name, type, value} per field.",
+                    description_vi="Giá trị các trường tùy chỉnh của record: mỗi trường một "
+                                   "{id, code, name, type, value}.",
                     items=obj({
-                        "field": nullable("string", en="Field code; the field id when it has no code.",
-                                          description_vi="Mã trường; id trường nếu trường không có mã."),
+                        "id": nullable("string", en="Field id.", description_vi="Id trường."),
+                        "code": nullable("string", en="Field code.", description_vi="Mã trường."),
+                        "name": nullable("string", en="Field label.", description_vi="Tên hiển thị của trường."),
+                        "type": nullable("string", en="Field type (text, int, select, date…).",
+                                         description_vi="Kiểu trường (text, int, select, date…)."),
                         "value": nullable("string", "number", "integer", "boolean", "array", "object",
                                           en="The value, in the field's own type (text, number, date as "
                                              "Unix seconds, linked records as a list…).",
