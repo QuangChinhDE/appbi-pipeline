@@ -406,15 +406,15 @@ def test_lead_names_its_labels_and_statuses() -> None:
 
 
 def test_dataset_record_folds_every_form_key_into_one_column() -> None:
-    """Each record stays one row: `form_<id>` keys become `form` =
-    [{field, value}], added before the source keys are removed."""
+    """Each record stays one row: `form_<id>` objects become `form` =
+    [{id, code, name, type, value}], added before the source keys are removed."""
     stream = compile_manifest(BY_KEY["source-base-dataset"])["definitions"]["streams"]["record"]
     add, remove = stream["transformations"]
     assert add["type"] == "AddFields" and add["fields"][0]["path"] == ["form"]
     assert "k.startswith('form_')" in add["fields"][0]["value"]
     assert remove == {"type": "RemoveFields", "field_pointers": [["form_*"]]}
     schema = stream["schema_loader"]["schema"]["properties"]["form"]
-    assert set(schema["items"]["properties"]) == {"field", "value"}
+    assert set(schema["items"]["properties"]) == {"id", "code", "name", "type", "value"}
 
 
 def test_a_fold_must_land_in_a_declared_column() -> None:
@@ -431,27 +431,37 @@ def test_a_fold_must_land_in_a_declared_column() -> None:
 
 def test_fold_template_names_by_code_then_id_and_keeps_odd_values() -> None:
     """Rendered with plain Jinja (the CDK uses Jinja too, then reads the
-    output back as a Python literal)."""
+    output back as a Python literal).
+
+    The name predates 2026-11-27, when each item was `{field, value}` with
+    `field` the code, else the id. Items now carry the whole field object --
+    code *and* id, plus name and type -- so both names survive on every item;
+    the id from the key is still the fallback for a value that is not an
+    object. Every key of a field object survives, including one Base might
+    add later."""
     import ast
 
     from jinja2 import Environment
 
     from app.connectors.base_vn._extapi import Fold
 
+    a = {"id": "a", "code": "ngay", "name": "Ngày phát sinh", "type": "date", "value": 1786665600}
+    b = {"id": "b", "code": "", "name": "Tên", "type": "text", "value": "O'Neil \"q\"\nDòng 2"}
+    c = {"id": "c", "code": "lnk", "name": "L", "type": "internal-link-record",
+         "value": [{"id": "z"}], "added_later": True}
+    e = {"id": "e", "code": "f", "name": "F", "type": "float", "value": None}
     record = {
-        "id": "r", "form": ["a"],
-        "form_a": {"id": "a", "code": "ngay", "value": 1786665600},
-        "form_b": {"id": "b", "code": "", "value": "O'Neil \"q\"\nDòng 2"},
-        "form_c": {"id": "c", "code": "lnk", "value": [{"id": "z"}]},
+        "id": "r", "form": ["a", "b", "c", "e"],
+        "form_a": a, "form_b": b, "form_c": c, "form_e": e,
         "form_d": "not an object",
+        "form_x": {"code": "no_id", "value": 1},
         "formula": 1,
     }
     rendered = Environment().from_string(Fold(prefix="form_", into="form").template()).render(record=record)
     assert ast.literal_eval(rendered) == [
-        {"field": "ngay", "value": 1786665600},
-        {"field": "b", "value": "O'Neil \"q\"\nDòng 2"},
-        {"field": "lnk", "value": [{"id": "z"}]},
-        {"field": "d", "value": "not an object"},
+        a, b, c, e,
+        {"id": "d", "value": "not an object"},
+        {"id": "x", "value": {"code": "no_id", "value": 1}},
     ]
 
 

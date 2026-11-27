@@ -227,29 +227,28 @@ class Fold:
     `{id, code, name, type, value}` -- 166 distinct keys across 43 datasets
     (measured 2026-11-21), so one column each would be a sparse wide table
     that changes shape with every new field. Folded, each record stays one
-    row with `into` = `[{field, value}, ...]`: `field` is the first of
-    `name_keys` that is set (else the id from the key), `value` the field's
-    `value_key`. A key whose value is not an object keeps it as `value`. The
-    `<prefix>*` keys are then removed; `into` replaces any key of that name.
+    row with `into` = the list of those objects, **whole**: every key the API
+    sent (all 9,789 carried exactly `id, code, name, type, value`, measured
+    2026-11-25) is kept, and a key Base adds later is kept too. An object
+    without an `id`, or a value that is not an object, becomes
+    `{id: <id from the key>, value: <it>}`. The `<prefix>*` keys are then
+    removed; `into` replaces any key of that name -- for Dataset the API's own
+    `form`, a list of the same field ids (equal on 914 of 914 records).
     """
 
     prefix: str
     into: str
-    name_keys: tuple[str, ...] = ("code", "id")
-    value_key: str = "value"
 
     def template(self) -> str:
         """Jinja that renders the folded list; the CDK reads it back as a list."""
-        name = " or ".join(f"v.get('{k}')" for k in self.name_keys)
         cut = len(self.prefix)
         return (
             "{% set ns = namespace(out=[]) %}"
             "{% for k, v in record.items() if k.startswith('" + self.prefix + "') %}"
-            "{% if v is mapping %}"
-            "{% set ns.out = ns.out + [{'field': " + name + " or k[" + str(cut) + ":], "
-            "'value': v.get('" + self.value_key + "')}] %}"
+            "{% if v is mapping and v.get('id') %}"
+            "{% set ns.out = ns.out + [v] %}"
             "{% else %}"
-            "{% set ns.out = ns.out + [{'field': k[" + str(cut) + ":], 'value': v}] %}"
+            "{% set ns.out = ns.out + [{'id': k[" + str(cut) + ":], 'value': v}] %}"
             "{% endif %}"
             "{% endfor %}{{ ns.out }}"
         )
