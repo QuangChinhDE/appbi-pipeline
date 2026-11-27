@@ -23,6 +23,7 @@ import {
 
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Disclosure } from '@/components/ui/Disclosure';
 import { Input } from '@/components/ui/Input';
 import { ConnectionPicker } from '@/components/transforms/ConnectionPicker';
 import { useWorkspaceId } from '@/hooks/use-current-user';
@@ -92,7 +93,9 @@ export default function NewTransformPage() {
   const [devSchema, setDevSchema] = React.useState('');
   const [prodSchema, setProdSchema] = React.useState('');
   const [sourceSchema, setSourceSchema] = React.useState('raw');
-  const [perUser, setPerUser] = React.useState(false);
+  // On by default, matching the server: two people building into one
+  // development schema overwrite each other's tables.
+  const [perUser, setPerUser] = React.useState(true);
   const [withExamples, setWithExamples] = React.useState(true);
 
   const [repoUrl, setRepoUrl] = React.useState('');
@@ -112,6 +115,14 @@ export default function NewTransformPage() {
     queryKey: qk.transformConnections(workspaceId),
     queryFn: () => transformApi.connections(),
   });
+
+  // A workspace whose administrator set up one warehouse connection has
+  // nothing to choose; preselect it so the step is a glance, not a decision.
+  React.useEffect(() => {
+    if (connectionId === null && connections.length === 1) {
+      setConnectionId(connections[0].id);
+    }
+  }, [connections, connectionId]);
 
   const inspect = useMutation({
     mutationFn: () => transformApi.inspectRepository({
@@ -432,12 +443,11 @@ export default function NewTransformPage() {
         )}
 
         {step === 3 && (
-          /* Two columns on a desktop-width canvas: what the project is called
-             on the left, where it writes on the right. Stacked in one column
-             these five fields ran the height of the screen while two thirds of
-             the window stayed empty. */
-          <div className="grid gap-x-6 gap-y-3 md:grid-cols-2">
-            <div className="space-y-3">
+          /* A name is the only decision most people have to make here; every
+             other field has a server default that is right for a first project.
+             They stay one click away rather than reading as eight required
+             questions -- the way Dataform asks for a name and nothing else. */
+          <div className="space-y-3">
             <Field label={t('tfnew.name')}>
               <Input
                 value={name}
@@ -447,6 +457,15 @@ export default function NewTransformPage() {
               />
             </Field>
 
+          {/* Open for an SQL import: there the source schema is where every
+              unqualified table is taken to live, not a detail. */}
+          <Disclosure
+            label={t('tfnew.advanced')}
+            description={t('tfnew.advancedHint')}
+            defaultOpen={source === 'SQL'}
+          >
+          <div className="grid gap-x-6 gap-y-3 pt-2 md:grid-cols-2">
+            <div className="space-y-3">
             {source === 'NEW' && (
               <Field
                 label={t('tfnew.dbtName')}
@@ -527,6 +546,8 @@ export default function NewTransformPage() {
               </label>
             )}
             </div>
+          </div>
+          </Disclosure>
           </div>
         )}
       </div>

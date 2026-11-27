@@ -98,6 +98,7 @@ class DbtRuntime:
         cancel_check: CancelCheck,
         log_sink: LogSink | None = None,
         timeout_seconds: int | None = None,
+        state_path: str | None = None,
     ) -> DbtResult:
         """Run one command in an already-materialised workspace.
 
@@ -112,6 +113,7 @@ class DbtRuntime:
             profiles_dir=str(workspace.profiles_dir),
             project_dir=str(workspace.project_dir),
             target_path=str(workspace.target_path),
+            state_path=state_path,
         )
         env = security.subprocess_env(
             profiles_dir=workspace.profiles_dir,

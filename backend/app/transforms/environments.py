@@ -91,7 +91,7 @@ async def create_defaults(
     connection_id: uuid.UUID,
     development_schema: str,
     production_schema: str,
-    per_user_schemas: bool = False,
+    per_user_schemas: bool = True,
     threads: int = 4,
 ) -> tuple[TransformEnvironment, TransformEnvironment]:
     """The development and production pair a new project starts with.
@@ -100,6 +100,11 @@ async def create_defaults(
     the person creating the project has given us.  The settings page is where a
     separate production credential gets attached, and the model supports it from
     the first day rather than requiring a migration later.
+
+    Development is per-person unless asked otherwise -- the way Dataform gives
+    each developer a workspace schema.  This only decides what a *new* project
+    starts with: the column default stays STATIC, so no existing environment
+    changes underneath anybody.
     """
     development = TransformEnvironment(
         id=uuid.uuid4(),
@@ -153,6 +158,11 @@ async def update(
     vars_json: dict[str, Any] | None = None,
 ) -> TransformEnvironment:
     ctx.require(Module.TRANSFORMS, Action.EDIT)
+    # And OPERATE: an environment decides where builds land. With EDIT alone,
+    # pointing development's schema at production's would turn every dev build
+    # -- gated on EDIT -- into a write to the tables dashboards read. Writing
+    # models is EDIT; deciding where they are written is not.
+    ctx.require(Module.TRANSFORMS, Action.OPERATE)
     row = await get(session, project, environment_id)
 
     if name is not None:
@@ -252,6 +262,36 @@ def view(
         "vars": environment.vars_json or {},
         "protected": environment.protected,
     }
+
+
+async def readiness(
+    session: AsyncSession,
+    ctx: RequestContext,
+    project: TransformProject,
+    environment: TransformEnvironment,
+) -> dict[str, Any]:
+    """Whether the caller's builds in this environment have somewhere to land.
+
+    Checked against the caller's *effective* schema, because under PER_USER
+    that is a schema nobody has created yet -- and whether it can be created is
+    exactly the question.
+    """
+    from app.transforms.warehouse import UNKNOWN, check_writable
+
+    schema = effective_schema(environment, user_id=ctx.user_id)
+    if environment.connection_id is None:
+        return {"environment_id": environment.id, "schema_name": schema,
+                "status": UNKNOWN, "reason": "TRANSFORM_ENVIRONMENT_NO_CONNECTION"}
+    connection = await connection_service.get(
+        session, project.workspace_id, environment.connection_id,
+    )
+    configuration = await connection_service.resolve_configuration(session, connection)
+    verdict = await check_writable(
+        connection_service.connector_key(connection), configuration,
+        schema_name=schema,
+    )
+    return {"environment_id": environment.id, "schema_name": verdict.schema_name,
+            "status": verdict.status, "reason": verdict.reason}
 
 
 def require_operate(ctx: RequestContext, environment: TransformEnvironment) -> None:

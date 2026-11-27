@@ -94,6 +94,17 @@ class EnvironmentView(BaseModel):
     protected: bool = False
 
 
+class EnvironmentReadinessView(BaseModel):
+    """Whether this person's builds in this environment can land anywhere."""
+
+    environment_id: uuid.UUID
+    #: The schema checked -- the caller's own one under PER_USER.
+    schema_name: str
+    status: Literal["WRITABLE", "NOT_WRITABLE", "UNKNOWN"]
+    #: A product code for the wording; never an upstream message.
+    reason: str | None = None
+
+
 class EnvironmentUpdate(BaseModel):
     name: str | None = None
     connection_id: uuid.UUID | None = None
@@ -213,7 +224,10 @@ class ProjectCreate(BaseModel):
     development_schema: str | None = None
     production_schema: str | None = None
     source_schema: str = "raw"
-    per_user_schemas: bool = False
+    #: On by default: two analysts building into one development schema
+    #: overwrite each other's tables, and the second one finds out by reading
+    #: wrong numbers. Production is always one schema regardless.
+    per_user_schemas: bool = True
     with_examples: bool = True
     # Git
     repo_url: str | None = None

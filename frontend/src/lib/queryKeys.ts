@@ -54,6 +54,8 @@ export const qk = {
     ['workspace', ws, 'transform', id, 'search', q, content ?? false] as const,
   transformEnvironments: (ws: string, id: string) =>
     ['workspace', ws, 'transform', id, 'environments'] as const,
+  transformEnvironmentReadiness: (ws: string, id: string, environmentId: string) =>
+    ['workspace', ws, 'transform', id, 'environments', environmentId, 'readiness'] as const,
   transformInvocations: (ws: string, id: string, filters?: unknown) =>
     ['workspace', ws, 'transform', id, 'invocations', filters] as const,
   transformReleases: (ws: string, id: string) =>

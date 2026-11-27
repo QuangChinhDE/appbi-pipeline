@@ -1,0 +1,1129 @@
+{
+ "detail": {
+  "id": "7d1c2f9e-0000-4000-8000-0000000000a1",
+  "name": "Marketing attribution",
+  "description": "Sessions and channel performance for the marketing dashboard.",
+  "mode": "MANAGED",
+  "status": "ACTIVE",
+  "dbt_project_name": "marketing_attribution",
+  "warehouse": {
+   "connection_id": "7d1c2f9e-0000-4000-8000-0000000000c1",
+   "name": "Analytics warehouse",
+   "connector_key": "destination-postgres",
+   "connector_display_name": "Postgres",
+   "icon": "postgres",
+   "destination_id": "00000000-0000-4000-8000-000000000000"
+  },
+  "environment_name": "Development",
+  "health_status": "HEALTHY",
+  "health_message": null,
+  "parse_status": "OK",
+  "parse_error": null,
+  "last_parsed_at": "2026-11-27T16:19:19.846142Z",
+  "revision_number": 3,
+  "file_count": 13,
+  "has_unpublished_changes": true,
+  "active_release": null,
+  "last_invocation": {
+   "id": "7d1c2f9e-0000-4000-8000-0000000000b1",
+   "command": "show",
+   "selector": "mart_channel_performance",
+   "status": "SUCCEEDED",
+   "ended_at": "2026-11-27T16:19:19.856780Z"
+  },
+  "last_success_at": "2026-11-27T16:19:08.337058Z",
+  "git": null,
+  "schedule_type": "MANUAL",
+  "schedule_config": {},
+  "schedule_command": {
+   "command": "build"
+  },
+  "timezone": "Asia/Bangkok",
+  "next_run_at": null,
+  "updated_at": "2026-11-27T16:19:19.452359Z",
+  "environments": [
+   {
+    "id": "7d1c2f9e-0000-4000-8000-0000000000e5",
+    "name": "Production",
+    "type": "PRODUCTION",
+    "connection": {
+     "connection_id": "7d1c2f9e-0000-4000-8000-0000000000c1",
+     "name": "Analytics warehouse",
+     "connector_key": "destination-postgres",
+     "connector_display_name": "Postgres",
+     "icon": "postgres",
+     "destination_id": "00000000-0000-4000-8000-000000000000"
+    },
+    "target_name": "prod",
+    "schema_strategy": "STATIC",
+    "schema_name": "marketing",
+    "effective_schema": "marketing",
+    "threads": 4,
+    "vars": {},
+    "protected": true
+   },
+   {
+    "id": "7d1c2f9e-0000-4000-8000-0000000000e7",
+    "name": "Development",
+    "type": "DEVELOPMENT",
+    "connection": {
+     "connection_id": "7d1c2f9e-0000-4000-8000-0000000000c1",
+     "name": "Analytics warehouse",
+     "connector_key": "destination-postgres",
+     "connector_display_name": "Postgres",
+     "icon": "postgres",
+     "destination_id": "00000000-0000-4000-8000-000000000000"
+    },
+    "target_name": "dev",
+    "schema_strategy": "STATIC",
+    "schema_name": "dbt_marketing",
+    "effective_schema": "dbt_marketing",
+    "threads": 4,
+    "vars": {},
+    "protected": false
+   }
+  ],
+  "default_environment_id": "7d1c2f9e-0000-4000-8000-0000000000e7",
+  "production_environment_id": "7d1c2f9e-0000-4000-8000-0000000000e5",
+  "working_revision": {
+   "id": "00000000-0000-4000-8000-000000000000",
+   "revision_number": 3,
+   "content_hash": "46744da205a7f39e824af84ed01e48ebebceeb679e51dfacabe50b6e1b624288",
+   "file_count": 13,
+   "created_at": "2026-09-14T22:05:59.209241Z"
+  },
+  "dbt_profile_name": "appbi_runtime",
+  "project_file_valid": true,
+  "project_file_error": null,
+  "resource_counts": {
+   "macro": 478,
+   "model": 2,
+   "source": 1
+  },
+  "resource_bundle_id": "00000000-0000-4000-8000-000000000000",
+  "engine": {
+   "dbt_core_version": "1.12.3",
+   "adapter": "dbt-postgres",
+   "adapter_version": "1.11.0"
+  },
+  "permissions": {
+   "can_edit": true,
+   "can_operate": true,
+   "can_delete": true,
+   "can_reset": true
+  }
+ },
+ "files": {
+  "revision_id": "00000000-0000-4000-8000-000000000000",
+  "revision_number": 3,
+  "content_hash": "46744da205a7f39e824af84ed01e48ebebceeb679e51dfacabe50b6e1b624288",
+  "tree": [
+   {
+    "name": "analyses",
+    "path": "analyses",
+    "type": "directory",
+    "size": null,
+    "is_text": true,
+    "children": [
+     {
+      "name": ".gitkeep",
+      "path": "analyses/.gitkeep",
+      "type": "file",
+      "size": 0,
+      "is_text": false,
+      "children": null
+     }
+    ]
+   },
+   {
+    "name": "macros",
+    "path": "macros",
+    "type": "directory",
+    "size": null,
+    "is_text": true,
+    "children": [
+     {
+      "name": ".gitkeep",
+      "path": "macros/.gitkeep",
+      "type": "file",
+      "size": 0,
+      "is_text": false,
+      "children": null
+     }
+    ]
+   },
+   {
+    "name": "models",
+    "path": "models",
+    "type": "directory",
+    "size": null,
+    "is_text": true,
+    "children": [
+     {
+      "name": "attribution",
+      "path": "models/attribution",
+      "type": "directory",
+      "size": null,
+      "is_text": true,
+      "children": [
+       {
+        "name": "mart_channel_performance.sql",
+        "path": "models/attribution/mart_channel_performance.sql",
+        "type": "file",
+        "size": 601,
+        "is_text": true,
+        "children": null
+       },
+       {
+        "name": "stg_sessions.sql",
+        "path": "models/attribution/stg_sessions.sql",
+        "type": "file",
+        "size": 661,
+        "is_text": true,
+        "children": null
+       }
+      ]
+     },
+     {
+      "name": ".gitkeep",
+      "path": "models/.gitkeep",
+      "type": "file",
+      "size": 0,
+      "is_text": false,
+      "children": null
+     },
+     {
+      "name": "sources.yml",
+      "path": "models/sources.yml",
+      "type": "file",
+      "size": 88,
+      "is_text": true,
+      "children": null
+     }
+    ]
+   },
+   {
+    "name": "seeds",
+    "path": "seeds",
+    "type": "directory",
+    "size": null,
+    "is_text": true,
+    "children": [
+     {
+      "name": ".gitkeep",
+      "path": "seeds/.gitkeep",
+      "type": "file",
+      "size": 0,
+      "is_text": false,
+      "children": null
+     }
+    ]
+   },
+   {
+    "name": "snapshots",
+    "path": "snapshots",
+    "type": "directory",
+    "size": null,
+    "is_text": true,
+    "children": [
+     {
+      "name": ".gitkeep",
+      "path": "snapshots/.gitkeep",
+      "type": "file",
+      "size": 0,
+      "is_text": false,
+      "children": null
+     }
+    ]
+   },
+   {
+    "name": "tests",
+    "path": "tests",
+    "type": "directory",
+    "size": null,
+    "is_text": true,
+    "children": [
+     {
+      "name": ".gitkeep",
+      "path": "tests/.gitkeep",
+      "type": "file",
+      "size": 0,
+      "is_text": false,
+      "children": null
+     }
+    ]
+   },
+   {
+    "name": ".gitignore",
+    "path": ".gitignore",
+    "type": "file",
+    "size": 28,
+    "is_text": true,
+    "children": null
+   },
+   {
+    "name": "dbt_project.yml",
+    "path": "dbt_project.yml",
+    "type": "file",
+    "size": 436,
+    "is_text": true,
+    "children": null
+   },
+   {
+    "name": "packages.yml",
+    "path": "packages.yml",
+    "type": "file",
+    "size": 13,
+    "is_text": true,
+    "children": null
+   },
+   {
+    "name": "README.md",
+    "path": "README.md",
+    "type": "file",
+    "size": 875,
+    "is_text": true,
+    "children": null
+   }
+  ],
+  "file_count": 13
+ },
+ "file": {
+  "path": "models/attribution/mart_channel_performance.sql",
+  "content": "{{ config(materialized='table') }}\n\n-- Sessions and conversions by acquisition channel. This is the model behind\n-- the marketing dashboard, which is why it being quietly stale matters.\nselect\n    coalesce(utm_source, 'direct') as channel,\n    device,\n    count(*)                       as sessions,\n    sum(events)                    as events,\n    sum(purchases)                 as purchases,\n    round(\n        100.0 * sum(case when purchases > 0 then 1 else 0 end) / nullif(count(*), 0),\n        2\n    )                              as conversion_rate\nfrom {{ ref('stg_sessions') }}\ngroup by 1, 2\n",
+  "size": 601,
+  "sha256": "548db205b4281c708d014d3cadf38d9cdc61b0846a97c81cdba5d9b4bb2aeba0",
+  "is_text": true,
+  "revision_id": "00000000-0000-4000-8000-000000000000",
+  "unique_id": "model.marketing_attribution.mart_channel_performance",
+  "resource_type": "model"
+ },
+ "problems": {
+  "problems": [],
+  "parse_status": "OK",
+  "checked_at": "2026-11-27T16:19:19.846142Z"
+ },
+ "completions": {
+  "refs": [
+   {
+    "label": "mart_channel_performance",
+    "kind": "ref",
+    "detail": "model · table",
+    "insert_text": "{{ ref('mart_channel_performance') }}"
+   },
+   {
+    "label": "stg_sessions",
+    "kind": "ref",
+    "detail": "model · table",
+    "insert_text": "{{ ref('stg_sessions') }}"
+   }
+  ],
+  "sources": [
+   {
+    "label": "ops.web_events",
+    "kind": "source",
+    "detail": "\"demo_warehouse\".\"ops\".\"web_events\"",
+    "insert_text": "{{ source('ops', 'web_events') }}"
+   }
+  ],
+  "macros": [
+   {
+    "label": "date_spine",
+    "kind": "macro",
+    "detail": "dbt",
+    "insert_text": "{{ date_spine() }}"
+   },
+   {
+    "label": "postgres__get_show_grant_sql",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres__get_show_grant_sql() }}"
+   },
+   {
+    "label": "postgres__get_relations",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres__get_relations() }}"
+   },
+   {
+    "label": "postgres_get_relations",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres_get_relations() }}"
+   },
+   {
+    "label": "postgres__get_catalog_relations",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres__get_catalog_relations() }}"
+   },
+   {
+    "label": "postgres__get_catalog",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres__get_catalog() }}"
+   },
+   {
+    "label": "postgres__create_table_as",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres__create_table_as() }}"
+   },
+   {
+    "label": "postgres__get_create_index_sql",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres__get_create_index_sql() }}"
+   },
+   {
+    "label": "postgres__create_schema",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres__create_schema() }}"
+   },
+   {
+    "label": "postgres__drop_schema",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres__drop_schema() }}"
+   },
+   {
+    "label": "postgres__get_columns_in_relation",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres__get_columns_in_relation() }}"
+   },
+   {
+    "label": "postgres__list_relations_without_caching",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres__list_relations_without_caching() }}"
+   },
+   {
+    "label": "postgres__information_schema_name",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres__information_schema_name() }}"
+   },
+   {
+    "label": "postgres__list_schemas",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres__list_schemas() }}"
+   },
+   {
+    "label": "postgres__check_schema_exists",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres__check_schema_exists() }}"
+   },
+   {
+    "label": "postgres__make_relation_with_suffix",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres__make_relation_with_suffix() }}"
+   },
+   {
+    "label": "postgres__make_intermediate_relation",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres__make_intermediate_relation() }}"
+   },
+   {
+    "label": "postgres__make_temp_relation",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres__make_temp_relation() }}"
+   },
+   {
+    "label": "postgres__make_backup_relation",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres__make_backup_relation() }}"
+   },
+   {
+    "label": "postgres_escape_comment",
+    "kind": "macro",
+    "detail": "dbt_postgres",
+    "insert_text": "{{ postgres_escape_comment() }}"
+   }
+  ],
+  "tests": [
+   {
+    "label": "not_null",
+    "kind": "test",
+    "detail": "dbt built-in",
+    "insert_text": null
+   },
+   {
+    "label": "unique",
+    "kind": "test",
+    "detail": "dbt built-in",
+    "insert_text": null
+   },
+   {
+    "label": "accepted_values",
+    "kind": "test",
+    "detail": "dbt built-in",
+    "insert_text": null
+   },
+   {
+    "label": "relationships",
+    "kind": "test",
+    "detail": "dbt built-in",
+    "insert_text": null
+   }
+  ],
+  "columns": {}
+ },
+ "resources": {
+  "items": [
+   {
+    "unique_id": "model.marketing_attribution.mart_channel_performance",
+    "resource_type": "model",
+    "name": "mart_channel_performance",
+    "package_name": "marketing_attribution",
+    "path": "models/attribution/mart_channel_performance.sql",
+    "patch_path": null,
+    "materialized": "table",
+    "relation_name": "\"demo_warehouse\".\"dbt_marketing_u470698d8\".\"mart_channel_performance\"",
+    "database": "demo_warehouse",
+    "schema": "dbt_marketing_u470698d8",
+    "alias": "mart_channel_performance",
+    "description": null,
+    "tags": [],
+    "group": null,
+    "enabled": true,
+    "produced_by_pipeline_id": null
+   },
+   {
+    "unique_id": "model.marketing_attribution.stg_sessions",
+    "resource_type": "model",
+    "name": "stg_sessions",
+    "package_name": "marketing_attribution",
+    "path": "models/attribution/stg_sessions.sql",
+    "patch_path": null,
+    "materialized": "table",
+    "relation_name": "\"demo_warehouse\".\"dbt_marketing_u470698d8\".\"stg_sessions\"",
+    "database": "demo_warehouse",
+    "schema": "dbt_marketing_u470698d8",
+    "alias": "stg_sessions",
+    "description": null,
+    "tags": [],
+    "group": null,
+    "enabled": true,
+    "produced_by_pipeline_id": null
+   },
+   {
+    "unique_id": "source.marketing_attribution.ops.web_events",
+    "resource_type": "source",
+    "name": "web_events",
+    "package_name": "marketing_attribution",
+    "path": "models/sources.yml",
+    "patch_path": null,
+    "materialized": null,
+    "relation_name": "\"demo_warehouse\".\"ops\".\"web_events\"",
+    "database": "demo_warehouse",
+    "schema": "ops",
+    "alias": null,
+    "description": null,
+    "tags": [],
+    "group": null,
+    "enabled": true,
+    "produced_by_pipeline_id": null
+   }
+  ],
+  "total": 3,
+  "counts": {
+   "macro": 478,
+   "model": 2,
+   "source": 1
+  }
+ },
+ "facets": {
+  "resource_types": [
+   "macro",
+   "model",
+   "source"
+  ],
+  "packages": [
+   "dbt",
+   "dbt_postgres",
+   "marketing_attribution"
+  ],
+  "materializations": [
+   "table"
+  ],
+  "groups": [],
+  "tags": []
+ },
+ "lineage": {
+  "nodes": [
+   {
+    "unique_id": "model.marketing_attribution.mart_channel_performance",
+    "name": "mart_channel_performance",
+    "resource_type": "model",
+    "materialized": "table",
+    "package": "marketing_attribution",
+    "path": "models/attribution/mart_channel_performance.sql",
+    "tags": [],
+    "relation_name": "\"demo_warehouse\".\"dbt_marketing_u470698d8\".\"mart_channel_performance\"",
+    "enabled": true,
+    "is_focus": false,
+    "produced_by_pipeline_id": null
+   },
+   {
+    "unique_id": "model.marketing_attribution.stg_sessions",
+    "name": "stg_sessions",
+    "resource_type": "model",
+    "materialized": "table",
+    "package": "marketing_attribution",
+    "path": "models/attribution/stg_sessions.sql",
+    "tags": [],
+    "relation_name": "\"demo_warehouse\".\"dbt_marketing_u470698d8\".\"stg_sessions\"",
+    "enabled": true,
+    "is_focus": false,
+    "produced_by_pipeline_id": null
+   },
+   {
+    "unique_id": "source.marketing_attribution.ops.web_events",
+    "name": "web_events",
+    "resource_type": "source",
+    "materialized": null,
+    "package": "marketing_attribution",
+    "path": "models/sources.yml",
+    "tags": [],
+    "relation_name": "\"demo_warehouse\".\"ops\".\"web_events\"",
+    "enabled": true,
+    "is_focus": false,
+    "produced_by_pipeline_id": null
+   }
+  ],
+  "edges": [
+   {
+    "parent": "model.marketing_attribution.stg_sessions",
+    "child": "model.marketing_attribution.mart_channel_performance"
+   },
+   {
+    "parent": "source.marketing_attribution.ops.web_events",
+    "child": "model.marketing_attribution.stg_sessions"
+   }
+  ],
+  "truncated": false,
+  "total_nodes": 3,
+  "scope": "DRAFT"
+ },
+ "releases": [],
+ "publish_plan": {
+  "files": [
+   {
+    "path": ".gitignore",
+    "change": "A",
+    "size_before": null,
+    "size_after": 28
+   },
+   {
+    "path": "README.md",
+    "change": "A",
+    "size_before": null,
+    "size_after": 875
+   },
+   {
+    "path": "analyses/.gitkeep",
+    "change": "A",
+    "size_before": null,
+    "size_after": 0
+   },
+   {
+    "path": "dbt_project.yml",
+    "change": "A",
+    "size_before": null,
+    "size_after": 436
+   },
+   {
+    "path": "macros/.gitkeep",
+    "change": "A",
+    "size_before": null,
+    "size_after": 0
+   },
+   {
+    "path": "models/.gitkeep",
+    "change": "A",
+    "size_before": null,
+    "size_after": 0
+   },
+   {
+    "path": "models/attribution/mart_channel_performance.sql",
+    "change": "A",
+    "size_before": null,
+    "size_after": 601
+   },
+   {
+    "path": "models/attribution/stg_sessions.sql",
+    "change": "A",
+    "size_before": null,
+    "size_after": 661
+   },
+   {
+    "path": "models/sources.yml",
+    "change": "A",
+    "size_before": null,
+    "size_after": 88
+   },
+   {
+    "path": "packages.yml",
+    "change": "A",
+    "size_before": null,
+    "size_after": 13
+   },
+   {
+    "path": "seeds/.gitkeep",
+    "change": "A",
+    "size_before": null,
+    "size_after": 0
+   },
+   {
+    "path": "snapshots/.gitkeep",
+    "change": "A",
+    "size_before": null,
+    "size_after": 0
+   },
+   {
+    "path": "tests/.gitkeep",
+    "change": "A",
+    "size_before": null,
+    "size_after": 0
+   }
+  ],
+  "affected_resources": [
+   {
+    "unique_id": "model.marketing_attribution.mart_channel_performance",
+    "name": "mart_channel_performance",
+    "resource_type": "model",
+    "path": "models/attribution/mart_channel_performance.sql",
+    "materialized": "table"
+   },
+   {
+    "unique_id": "model.marketing_attribution.stg_sessions",
+    "name": "stg_sessions",
+    "resource_type": "model",
+    "path": "models/attribution/stg_sessions.sql",
+    "materialized": "table"
+   },
+   {
+    "unique_id": "source.marketing_attribution.ops.web_events",
+    "name": "web_events",
+    "resource_type": "source",
+    "path": "models/sources.yml",
+    "materialized": null
+   }
+  ],
+  "downstream_resources": [],
+  "draft_hash": "46744da205a7f39e824af84ed01e48ebebceeb679e51dfacabe50b6e1b624288",
+  "live_hash": null,
+  "matches_live": false
+ },
+ "templates": [
+  {
+   "key": "model_staging",
+   "label": "Staging model",
+   "path": "models/staging/stg_new_model.sql",
+   "content": "{{ config(materialized='view') }}\n\nwith source as (\n    select * from {{ source('raw', 'your_table') }}\n)\n\nselect\n    *\nfrom source\n"
+  },
+  {
+   "key": "model_mart",
+   "label": "Mart model",
+   "path": "models/marts/new_mart.sql",
+   "content": "{{ config(materialized='table') }}\n\nselect\n    *\nfrom {{ ref('stg_new_model') }}\n"
+  },
+  {
+   "key": "model_incremental",
+   "label": "Incremental model",
+   "path": "models/marts/new_incremental.sql",
+   "content": "{{ config(\n    materialized='incremental',\n    unique_key='id',\n    on_schema_change='append_new_columns'\n) }}\n\nselect\n    *\nfrom {{ ref('stg_new_model') }}\n\n{% if is_incremental() %}\n  -- Only the rows that arrived since the last build.\n  where loaded_at > (select coalesce(max(loaded_at), '1900-01-01') from {{ this }})\n{% endif %}\n"
+  },
+  {
+   "key": "schema_yml",
+   "label": "Model documentation and tests",
+   "path": "models/_new_schema.yml",
+   "content": "version: 2\n\nmodels:\n  - name: your_model\n    description: What this model is for.\n    columns:\n      - name: id\n        description: Primary key.\n        data_tests:\n          - not_null\n          - unique\n"
+  },
+  {
+   "key": "sources_yml",
+   "label": "Source definition",
+   "path": "models/_new_sources.yml",
+   "content": "version: 2\n\nsources:\n  - name: raw\n    schema: raw\n    freshness:\n      warn_after: {count: 12, period: hour}\n      error_after: {count: 24, period: hour}\n    loaded_at_field: loaded_at\n    tables:\n      - name: your_table\n"
+  },
+  {
+   "key": "singular_test",
+   "label": "Singular test",
+   "path": "tests/assert_new_condition.sql",
+   "content": "-- A singular test passes when it returns no rows.\n\nselect\n    id\nfrom {{ ref('your_model') }}\nwhere id is null\n"
+  },
+  {
+   "key": "macro",
+   "label": "Macro",
+   "path": "macros/new_macro.sql",
+   "content": "{% macro cents_to_dollars(column_name, decimal_places=2) %}\n    round(1.0 * {{ column_name }} / 100, {{ decimal_places }})\n{% endmacro %}\n"
+  },
+  {
+   "key": "snapshot",
+   "label": "Snapshot",
+   "path": "snapshots/new_snapshot.sql",
+   "content": "{% snapshot your_snapshot %}\n\n{{ config(\n    target_schema='snapshots',\n    unique_key='id',\n    strategy='timestamp',\n    updated_at='updated_at'\n) }}\n\nselect * from {{ source('raw', 'your_table') }}\n\n{% endsnapshot %}\n"
+  },
+  {
+   "key": "analysis",
+   "label": "Analysis",
+   "path": "analyses/new_analysis.sql",
+   "content": "-- Compiled by dbt but never materialised. Useful for a query you\n-- want version-controlled and Jinja-templated without a table.\n\nselect\n    *\nfrom {{ ref('your_model') }}\n"
+  },
+  {
+   "key": "empty",
+   "label": "Empty file",
+   "path": "models/new_file.sql",
+   "content": ""
+  }
+ ],
+ "invocations": {
+  "items": [
+   {
+    "id": "7d1c2f9e-0000-4000-8000-0000000000b1",
+    "project_id": "7d1c2f9e-0000-4000-8000-0000000000a1",
+    "project_name": "Marketing attribution",
+    "command": "show",
+    "selector": "mart_channel_performance",
+    "exclude": null,
+    "args": {
+     "vars": {},
+     "limit": 200,
+     "macro": null,
+     "macro_args": {},
+     "full_refresh": false,
+     "selector_name": null
+    },
+    "status": "SUCCEEDED",
+    "environment_id": "7d1c2f9e-0000-4000-8000-0000000000e7",
+    "environment_name": "Development",
+    "revision_id": "00000000-0000-4000-8000-000000000000",
+    "revision_number": 3,
+    "release_id": null,
+    "release_number": null,
+    "trigger_type": "MANUAL",
+    "triggered_by": "00000000-0000-4000-8000-000000000000",
+    "queue_reason": null,
+    "started_at": "2026-11-27T16:19:11.447339Z",
+    "ended_at": "2026-11-27T16:19:19.856780Z",
+    "created_at": "2026-11-27T16:19:10.638662Z",
+    "duration_seconds": 8.409441,
+    "nodes_total": 1,
+    "nodes_succeeded": 1,
+    "nodes_failed": 0,
+    "nodes_skipped": 0,
+    "tests_passed": 0,
+    "tests_failed": 0,
+    "tests_warned": 0,
+    "rows_affected": 2,
+    "error_code": null,
+    "error_summary": null,
+    "error_location": {},
+    "technical_message": null,
+    "remediation_action": null,
+    "exit_code": 0,
+    "dbt_invocation_id": "00000000-0000-4000-8000-000000000000",
+    "is_stale": false,
+    "actions": {
+     "can_cancel": false,
+     "can_retry": false,
+     "can_view_logs": true
+    }
+   }
+  ],
+  "page": {
+   "next_cursor": null,
+   "has_more": true,
+   "total": 13,
+   "limit": 1,
+   "offset": 0
+  },
+  "summary": {}
+ },
+ "invocation": {
+  "id": "7d1c2f9e-0000-4000-8000-0000000000b1",
+  "project_id": "7d1c2f9e-0000-4000-8000-0000000000a1",
+  "project_name": "Marketing attribution",
+  "command": "show",
+  "selector": "mart_channel_performance",
+  "exclude": null,
+  "args": {
+   "vars": {},
+   "limit": 200,
+   "macro": null,
+   "macro_args": {},
+   "full_refresh": false,
+   "selector_name": null
+  },
+  "status": "SUCCEEDED",
+  "environment_id": "7d1c2f9e-0000-4000-8000-0000000000e7",
+  "environment_name": "Development",
+  "revision_id": "00000000-0000-4000-8000-000000000000",
+  "revision_number": 3,
+  "release_id": null,
+  "release_number": null,
+  "trigger_type": "MANUAL",
+  "triggered_by": "00000000-0000-4000-8000-000000000000",
+  "queue_reason": null,
+  "started_at": "2026-11-27T16:19:11.447339Z",
+  "ended_at": "2026-11-27T16:19:19.856780Z",
+  "created_at": "2026-11-27T16:19:10.638662Z",
+  "duration_seconds": 8.409441,
+  "nodes_total": 1,
+  "nodes_succeeded": 1,
+  "nodes_failed": 0,
+  "nodes_skipped": 0,
+  "tests_passed": 0,
+  "tests_failed": 0,
+  "tests_warned": 0,
+  "rows_affected": 2,
+  "error_code": null,
+  "error_summary": null,
+  "error_location": {},
+  "technical_message": null,
+  "remediation_action": null,
+  "exit_code": 0,
+  "dbt_invocation_id": "00000000-0000-4000-8000-000000000000",
+  "is_stale": false,
+  "actions": {
+   "can_cancel": false,
+   "can_retry": false,
+   "can_view_logs": true
+  },
+  "nodes": [
+   {
+    "unique_id": "model.marketing_attribution.mart_channel_performance",
+    "name": "mart_channel_performance",
+    "resource_type": "model",
+    "status": "success",
+    "execution_time": 0.04447054862976074,
+    "relation_name": "\"demo_warehouse\".\"dbt_marketing_u470698d8\".\"mart_channel_performance\"",
+    "message": null,
+    "rows_affected": 2,
+    "bytes_processed": null,
+    "failures": null,
+    "error_location": {}
+   }
+  ],
+  "preview": {
+   "node": "mart_channel_performance",
+   "show": [
+    {
+     "device": "tablet",
+     "events": 43700.0,
+     "channel": "direct",
+     "sessions": 3122,
+     "purchases": 8818.0,
+     "conversion_rate": 79.15
+    },
+    {
+     "device": "mobile",
+     "events": 6300.0,
+     "channel": "direct",
+     "sessions": 450,
+     "purchases": 1248.0,
+     "conversion_rate": 80.0
+    }
+   ]
+  }
+ },
+ "list": {
+  "items": [
+   {
+    "id": "7d1c2f9e-0000-4000-8000-0000000000a1",
+    "name": "Marketing attribution",
+    "description": "Sessions and channel performance for the marketing dashboard.",
+    "mode": "MANAGED",
+    "status": "ACTIVE",
+    "dbt_project_name": "marketing_attribution",
+    "warehouse": {
+     "connection_id": "7d1c2f9e-0000-4000-8000-0000000000c1",
+     "name": "Analytics warehouse",
+     "connector_key": "destination-postgres",
+     "connector_display_name": "Postgres",
+     "icon": "postgres",
+     "destination_id": "00000000-0000-4000-8000-000000000000"
+    },
+    "environment_name": "Development",
+    "health_status": "HEALTHY",
+    "health_message": null,
+    "parse_status": "OK",
+    "parse_error": null,
+    "last_parsed_at": "2026-11-27T16:19:19.846142Z",
+    "revision_number": 3,
+    "file_count": 13,
+    "has_unpublished_changes": true,
+    "active_release": null,
+    "last_invocation": {
+     "id": "7d1c2f9e-0000-4000-8000-0000000000b1",
+     "command": "show",
+     "selector": "mart_channel_performance",
+     "status": "SUCCEEDED",
+     "ended_at": "2026-11-27T16:19:19.856780Z"
+    },
+    "last_success_at": "2026-11-27T16:19:08.337058Z",
+    "git": null,
+    "schedule_type": "MANUAL",
+    "schedule_config": {},
+    "schedule_command": {
+     "command": "build"
+    },
+    "timezone": "Asia/Bangkok",
+    "next_run_at": null,
+    "updated_at": "2026-11-27T16:19:19.452359Z"
+   },
+   {
+    "id": "7d1c2f9e-0000-4000-8000-000000000002",
+    "name": "Warehouse marts",
+    "description": "Staging views over the four landed domains, and the three marts the business actually opens.",
+    "mode": "MANAGED",
+    "status": "ACTIVE",
+    "dbt_project_name": "warehouse_marts",
+    "warehouse": {
+     "connection_id": "7d1c2f9e-0000-4000-8000-0000000000c1",
+     "name": "Analytics warehouse",
+     "connector_key": "destination-postgres",
+     "connector_display_name": "Postgres",
+     "icon": "postgres",
+     "destination_id": "00000000-0000-4000-8000-000000000000"
+    },
+    "environment_name": "Development",
+    "health_status": "HEALTHY",
+    "health_message": null,
+    "parse_status": "OK",
+    "parse_error": null,
+    "last_parsed_at": "2026-09-14T22:02:22.880943Z",
+    "revision_number": 3,
+    "file_count": 22,
+    "has_unpublished_changes": true,
+    "active_release": null,
+    "last_invocation": {
+     "id": "00000000-0000-4000-8000-000000000000",
+     "command": "build",
+     "selector": null,
+     "status": "SUCCEEDED",
+     "ended_at": "2026-09-14T22:02:22.949192Z"
+    },
+    "last_success_at": "2026-09-14T22:02:22.949192Z",
+    "git": null,
+    "schedule_type": "MANUAL",
+    "schedule_config": {},
+    "schedule_command": {
+     "command": "build"
+    },
+    "timezone": "Asia/Bangkok",
+    "next_run_at": null,
+    "updated_at": "2026-09-14T22:02:22.538679Z"
+   },
+   {
+    "id": "7d1c2f9e-0000-4000-8000-000000000003",
+    "name": "Doanh thu từ SQL",
+    "description": null,
+    "mode": "MANAGED",
+    "status": "ACTIVE",
+    "dbt_project_name": "doanh_thu_tu_sql",
+    "warehouse": {
+     "connection_id": "00000000-0000-4000-8000-000000000000",
+     "name": "Demo Warehouse",
+     "connector_key": "destination-postgres",
+     "connector_display_name": "Postgres",
+     "icon": "postgres",
+     "destination_id": "00000000-0000-4000-8000-000000000000"
+    },
+    "environment_name": "Development",
+    "health_status": "HEALTHY",
+    "health_message": null,
+    "parse_status": "OK",
+    "parse_error": null,
+    "last_parsed_at": "2026-09-12T15:15:34.055309Z",
+    "revision_number": 2,
+    "file_count": 18,
+    "has_unpublished_changes": true,
+    "active_release": null,
+    "last_invocation": {
+     "id": "00000000-0000-4000-8000-000000000000",
+     "command": "build",
+     "selector": null,
+     "status": "SUCCEEDED",
+     "ended_at": "2026-09-12T15:15:34.066947Z"
+    },
+    "last_success_at": "2026-09-12T15:15:34.066947Z",
+    "git": null,
+    "schedule_type": "MANUAL",
+    "schedule_config": {},
+    "schedule_command": {
+     "command": "build"
+    },
+    "timezone": "Asia/Bangkok",
+    "next_run_at": null,
+    "updated_at": "2026-09-12T15:15:33.907171Z"
+   },
+   {
+    "id": "7d1c2f9e-0000-4000-8000-000000000004",
+    "name": "Kiem tra Transform Postgres",
+    "description": null,
+    "mode": "MANAGED",
+    "status": "ACTIVE",
+    "dbt_project_name": "kiem_tra_pg",
+    "warehouse": {
+     "connection_id": "00000000-0000-4000-8000-000000000000",
+     "name": "Demo Warehouse",
+     "connector_key": "destination-postgres",
+     "connector_display_name": "Postgres",
+     "icon": "postgres",
+     "destination_id": "00000000-0000-4000-8000-000000000000"
+    },
+    "environment_name": "Development",
+    "health_status": "HEALTHY",
+    "health_message": null,
+    "parse_status": "OK",
+    "parse_error": null,
+    "last_parsed_at": "2026-09-12T07:32:09.283154Z",
+    "revision_number": 4,
+    "file_count": 14,
+    "has_unpublished_changes": false,
+    "active_release": {
+     "id": "00000000-0000-4000-8000-000000000000",
+     "release_number": 2,
+     "activated_at": "2026-09-12T07:28:14.211079Z"
+    },
+    "last_invocation": {
+     "id": "00000000-0000-4000-8000-000000000000",
+     "command": "build",
+     "selector": null,
+     "status": "SUCCEEDED",
+     "ended_at": "2026-09-12T07:32:09.293700Z"
+    },
+    "last_success_at": "2026-09-12T07:32:09.293700Z",
+    "git": null,
+    "schedule_type": "MANUAL",
+    "schedule_config": {},
+    "schedule_command": {
+     "command": "test",
+     "exclude": null,
+     "selector": "stg_example",
+     "full_refresh": false
+    },
+    "timezone": "Asia/Bangkok",
+    "next_run_at": null,
+    "updated_at": "2026-09-12T07:32:09.141739Z"
+   }
+  ],
+  "page": {
+   "next_cursor": null,
+   "has_more": false,
+   "total": 4,
+   "limit": 50,
+   "offset": 0
+  },
+  "summary": {}
+ }
+}

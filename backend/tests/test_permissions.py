@@ -261,6 +261,18 @@ def test_connector_dev_touches_no_pipeline() -> None:
     assert allowed(resolved, Module.CONNECTORS, Action.CREATE)
 
 
+def test_transform_analyst_grant() -> None:
+    """An analyst writes and previews models in development; production runs
+    and new projects belong to whoever owns the warehouse connection."""
+    resolved = perms(Role.ANALYST)
+    for action in (Action.VIEW, Action.VIEW_DATA, Action.EDIT):
+        assert allowed(resolved, Module.TRANSFORMS, action), action.value
+    for action in (Action.OPERATE, Action.CREATE, Action.DELETE, Action.RESET):
+        assert not allowed(resolved, Module.TRANSFORMS, action), action.value
+    # No level on the ladder says this, which is why the preset is a set.
+    assert level_of(Module.TRANSFORMS, resolved[Module.TRANSFORMS]) == "custom"
+
+
 def test_every_template_is_offered() -> None:
     """`is_platform_admin` is an account flag, so no template stands for it."""
     assert set(ASSIGNABLE_ROLES) == set(Role)

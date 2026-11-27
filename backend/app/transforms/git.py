@@ -758,6 +758,10 @@ async def configure(
     interval_minutes: int | None = None,
 ) -> TransformGitBinding:
     ctx.require(Module.TRANSFORMS, Action.EDIT)
+    # And OPERATE: this holds the repository token and decides whether remote
+    # changes flow in on their own. Pull, checkout and commit stay EDIT --
+    # they are how somebody writing models works.
+    ctx.require(Module.TRANSFORMS, Action.OPERATE)
     git = await binding(session, project)
     if branch is not None:
         git.branch = branch.strip() or git.branch

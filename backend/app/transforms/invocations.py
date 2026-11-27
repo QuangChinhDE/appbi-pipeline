@@ -208,8 +208,12 @@ def _authorise(
     OPERATE for that would make a read-only role unable to open a project.
     Writes need EDIT in development and OPERATE in production.  A privileged
     command -- one that can execute arbitrary maintenance SQL -- needs OPERATE
-    wherever it runs.
+    wherever it runs.  A command whose output is warehouse rows (Preview) also
+    needs VIEW_DATA: seeing a project's code and seeing its data are different
+    grants, and an auditor holds the first without the second.
     """
+    if command.reads_data:
+        ctx.require(Module.TRANSFORMS, Action.VIEW_DATA)
     if full_refresh and command.writes:
         # Rebuilds every incremental model from scratch, discarding the
         # materialised history. Same class of action as rewinding a cursor.
@@ -221,6 +225,17 @@ def _authorise(
         ctx.require(Module.TRANSFORMS, Action.VIEW)
         return
     environment_service.require_operate(ctx, environment)
+
+
+def output_is_data(invocation: TransformInvocation) -> bool:
+    """Whether this run's log and preview carry warehouse rows.
+
+    Judged by the command the row records, through the same catalogue the
+    gate above reads, so a command later marked `reads_data` is covered on
+    both the way in and the way out.
+    """
+    spec = COMMANDS.get(invocation.command)
+    return bool(spec and spec.reads_data)
 
 
 async def _assert_no_active_write(

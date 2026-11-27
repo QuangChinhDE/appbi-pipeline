@@ -293,6 +293,9 @@ async def update(
     half way must leave a working connection behind.
     """
     ctx.require(Module.TRANSFORMS, Action.EDIT)
+    # And OPERATE: every environment on this connection, production included,
+    # runs as whatever key is stored here. Re-pointing it is not authoring.
+    ctx.require(Module.TRANSFORMS, Action.OPERATE)
     row = await get(session, ctx.workspace_id, connection_id)
     if row.is_default and (configuration or credentials):
         raise ValidationError(

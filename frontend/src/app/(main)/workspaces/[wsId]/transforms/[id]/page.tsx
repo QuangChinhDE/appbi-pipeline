@@ -54,7 +54,9 @@ import {
   EMPTY_FILTERS, ResourceTree, type ResourceFilters,
 } from '@/components/transforms/ResourceTree';
 import { Resizer } from '@/components/transforms/Resizer';
+import { rememberLastProject } from '@/components/transforms/lastProject';
 import { useWorkspaceId } from '@/hooks/use-current-user';
+import { usePermissions } from '@/hooks/use-permissions';
 import { toastError, toastSuccess } from '@/hooks/use-toast';
 import { ApiError, transformApi } from '@/lib/api';
 import { qk } from '@/lib/queryKeys';
@@ -120,7 +122,29 @@ export default function TransformWorkbenchPage() {
   const detail = project.data;
   const canEdit = detail?.permissions.can_edit ?? false;
   const canOperate = detail?.permissions.can_operate ?? false;
+  // Preview returns rows, and rows are VIEW_DATA. The server refuses without
+  // it; the button saying so up front beats a 403 after pressing it.
+  const { can } = usePermissions();
+  const canViewData = can('transforms', 'view_data');
   const revisionId = detail?.working_revision?.id ?? null;
+
+  React.useEffect(() => {
+    if (detail?.id) rememberLastProject(workspaceId, detail.id);
+  }, [detail?.id, workspaceId]);
+
+  // Can this person's builds land in the development schema? Asked once on
+  // open, so a key that cannot write says so before the first Build fails.
+  const devEnvironmentId = detail
+    ? (detail.environments.find((item) => item.id === detail.default_environment_id)
+      ?? detail.environments[0])?.id ?? null
+    : null;
+  const readiness = useQuery({
+    queryKey: qk.transformEnvironmentReadiness(workspaceId, projectId, devEnvironmentId ?? ''),
+    queryFn: () => transformApi.environmentReadiness(projectId, devEnvironmentId!),
+    enabled: Boolean(devEnvironmentId),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
 
   const files = useQuery({
     queryKey: qk.transformFiles(workspaceId, projectId),
@@ -240,7 +264,8 @@ export default function TransformWorkbenchPage() {
   const logs = useQuery({
     queryKey: qk.transformInvocationLogs(workspaceId, invocationId ?? ''),
     queryFn: () => transformApi.logs(invocationId!, 0, 2000),
-    enabled: Boolean(invocationId) && outputTab === 'logs',
+    enabled: Boolean(invocationId) && outputTab === 'logs'
+      && (invocation.data?.actions.can_view_logs ?? true),
     refetchInterval: () =>
       ACTIVE_STATUSES.includes(invocation.data?.status ?? '') ? 2_000 : false,
   });
@@ -639,7 +664,8 @@ export default function TransformWorkbenchPage() {
           )}
           <Button
             variant="secondary" size="xs"
-            disabled={!activeResource || running}
+            disabled={!activeResource || running || !canViewData}
+            title={canViewData ? undefined : t('tfw.previewNeedsData')}
             onClick={() => saveThenRun({
               command: 'show', selector: selectorFor(activeResource),
             })}
@@ -771,6 +797,20 @@ export default function TransformWorkbenchPage() {
           />
         </div>
       </header>
+
+      {readiness.data?.status === 'NOT_WRITABLE' && (
+        <div
+          role="status"
+          className="flex shrink-0 items-start gap-2 border-b border-[rgb(var(--border-line))] bg-warning/10 px-3 py-1.5 text-tiny text-warning"
+        >
+          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            {readiness.data.reason === 'TRANSFORM_SCHEMA_NO_CREATE'
+              ? t('tfw.devSchemaNoCreate', { schema: readiness.data.schema_name })
+              : t('tfw.devSchemaNoCreateSchema', { schema: readiness.data.schema_name })}
+          </span>
+        </div>
+      )}
 
       <PublishBar
         hasUnpublishedChanges={detail.has_unpublished_changes}
@@ -959,9 +999,15 @@ export default function TransformWorkbenchPage() {
                     errorLine={errorLine}
                     onSave={() => save.mutate(activePath)}
                     onSaveAll={() => saveAll.mutate()}
-                    onPreview={() => saveThenRun({
-                      command: 'show', selector: selectorFor(activeResource),
-                    })}
+                    onPreview={() => {
+                      if (!canViewData) {
+                        toastError(null, t('tfw.previewNeedsData'));
+                        return;
+                      }
+                      saveThenRun({
+                        command: 'show', selector: selectorFor(activeResource),
+                      });
+                    }}
                   />
                 ) : (
                   <WelcomePane
@@ -1077,7 +1123,9 @@ export default function TransformWorkbenchPage() {
           project={detail}
           open={scheduleOpen}
           onClose={() => setScheduleOpen(false)}
-          canEdit={canEdit}
+          // A schedule runs unattended against production, so changing it
+          // needs OPERATE as well as EDIT -- the server says the same.
+          canEdit={canEdit && canOperate}
         />
       )}
 

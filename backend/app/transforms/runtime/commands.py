@@ -29,6 +29,12 @@ from app.core.errors import ValidationError
 #:
 #: `privileged` marks commands that can execute arbitrary maintenance SQL and
 #: are gated on OPERATE rather than EDIT.
+#:
+#: `reads_data` marks commands whose output *is* warehouse rows, and so are
+#: gated on VIEW_DATA as well as VIEW.  `show` was a VIEW-level read for a long
+#: time, which quietly handed the rows a model produces to every role that can
+#: open a project -- the Auditor included, whose template promises it never
+#: sees data.
 @dataclass(frozen=True, slots=True)
 class CommandSpec:
     name: str
@@ -38,6 +44,7 @@ class CommandSpec:
     supports_exclude: bool = True
     supports_full_refresh: bool = False
     privileged: bool = False
+    reads_data: bool = False
     #: Whether the invocation is expected to leave a run_results.json behind.
     produces_run_results: bool = True
     #: `dbt deps` and `dbt debug` are the two subcommands that do not accept
@@ -68,7 +75,7 @@ COMMANDS: dict[str, CommandSpec] = {
     "compile": CommandSpec("compile", ("compile",), label="Compile"),
     "show": CommandSpec(
         "show", ("show",), supports_exclude=False, produces_run_results=False,
-        label="Preview",
+        reads_data=True, label="Preview",
     ),
     "run": CommandSpec(
         "run", ("run",), writes=True, supports_full_refresh=True, label="Run",
@@ -104,6 +111,25 @@ COMMANDS: dict[str, CommandSpec] = {
 #: `clone` are excluded: unattended execution of arbitrary macros is not
 #: something a cron entry should be able to arrange.
 SCHEDULABLE = frozenset({"build", "run", "test", "seed", "snapshot", "source-freshness"})
+
+#: Commands that resolve `ref()` to a relation and so can defer to production.
+#:
+#: Under PER_USER a developer's schema starts empty, and without deferral the
+#: first Preview of any model with a parent fails on a relation that was never
+#: built *there*. dbt's own `--defer` answers exactly that: an unselected parent
+#: missing from development is read from where production built it, and one the
+#: developer has built is still read from their own schema.
+DEFERRABLE = frozenset({"show", "compile", "build", "run", "test"})
+
+
+def wants_defer(command: str, *, protected: bool, has_production_state: bool) -> bool:
+    """Whether a run should read missing parents from production.
+
+    Never in production itself -- deferring a production run to its own state
+    is meaningless at best -- and never without a manifest to defer to.
+    """
+    return command in DEFERRABLE and not protected and has_production_state
+
 
 #: Commands allowed against a protected (production) environment from the UI.
 #: Everything else in production goes through a release.
@@ -156,6 +182,10 @@ class DbtCommand:
     @property
     def privileged(self) -> bool:
         return self.spec.privileged
+
+    @property
+    def reads_data(self) -> bool:
+        return self.spec.reads_data
 
 
 def validate_command(
