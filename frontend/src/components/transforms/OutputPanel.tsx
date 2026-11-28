@@ -41,6 +41,9 @@ const TABS: { id: OutputTab; label: string }[] = [
   { id: 'logs', label: 'Logs' },
 ];
 
+/** A run that has not finished; matches the workbench's own list. */
+const ACTIVE = ['QUEUED', 'STARTING', 'RUNNING', 'CANCEL_REQUESTED'];
+
 function statusVariant(status: string): BadgeVariant {
   const value = status.toLowerCase();
   if (value === 'success' || value === 'pass') return 'success';
@@ -80,6 +83,8 @@ interface OutputPanelProps {
   tab: OutputTab;
   onTabChange: (tab: OutputTab) => void;
   invocation: TransformInvocationDetail | null;
+  /** The last `dbt show`: what the Preview tab shows, whatever ran since. */
+  previewInvocation?: TransformInvocationDetail | null;
   problems: TransformProblem[];
   parseStatus: string;
   compiled: CompiledCode | null;
@@ -93,6 +98,7 @@ export function OutputPanel({
   tab,
   onTabChange,
   invocation,
+  previewInvocation,
   problems,
   parseStatus,
   compiled,
@@ -150,7 +156,16 @@ export function OutputPanel({
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto">
-        {tab === 'preview' && <PreviewTab preview={invocation?.preview ?? null} loading={loading} />}
+        {tab === 'preview' && (() => {
+          const shown = previewInvocation
+            ?? (invocation?.command === 'show' ? invocation : null);
+          return (
+            <PreviewTab
+              preview={shown?.preview ?? null}
+              loading={Boolean(shown && ACTIVE.includes(shown.status))}
+            />
+          );
+        })()}
         {tab === 'results' && (
           <ResultsTab
             invocation={invocation}

@@ -30,7 +30,23 @@ type Options = {
   projects?: typeof recorded.list.items;
   connections?: unknown[];
   preview?: Record<string, unknown>;
+  systems?: unknown[];
+  /** Invocations by id, served after the default one. */
+  extraInvocations?: Record<string, unknown>;
+  parseAfterSave?: string;
 };
+
+const PG_SYSTEM = { connector_key: 'destination-postgres', label: 'PostgreSQL',
+                    auth_methods: ['password'], adapter: 'dbt-postgres',
+                    adapter_version: '1.11.0', dbt_core: '1.12.3' };
+const BQ_SYSTEM = { connector_key: 'destination-bigquery', label: 'BigQuery',
+                    auth_methods: ['service_account'], adapter: 'dbt-bigquery',
+                    adapter_version: '1.12.0', dbt_core: '1.12.3' };
+const connection = (id: string, name: string, key: string) => ({
+  id, name, connector_key: key, auth_method: 'password', destination_id: null,
+  destination_name: null, account: `${id}@warehouse`, catalogs: [], is_default: true,
+  verification_status: 'OK', verification_message: null, last_verified_at: null,
+});
 
 async function stub(page: Page, options: Options = {}) {
   const transformPermissions = options.transformPermissions
@@ -78,11 +94,18 @@ async function stub(page: Page, options: Options = {}) {
     }
     if (path === '/alerts/unread-count') return json({ unread: 0 });
 
-    if (path === '/transforms/systems') {
-      return json([{ connector_key: 'destination-postgres', label: 'PostgreSQL',
-                     auth_methods: ['password'], adapter: 'dbt-postgres',
-                     adapter_version: '1.11.0', dbt_core: '1.12.3' }]);
+    if (path === '/transforms/systems') return json(options.systems ?? [PG_SYSTEM]);
+    if (path === '/organization/overview') {
+      return json({
+        workspaces: [{ id: WS, name: 'AppBI Data Team', slug: 'default', status: 'ACTIVE',
+                       failing_count: 0, pipeline_count: 3, running_count: 0,
+                       member_count: null, last_run_at: null, via_organization: false }],
+        total_workspaces: 1, total_pipelines: 3, total_failing: 0, total_people: null,
+        administers_members: false, administers_organization: false,
+      });
     }
+    const extra = path.match(/^\/transform-invocations\/([^/]+)$/);
+    if (extra && options.extraInvocations?.[extra[1]]) return json(options.extraInvocations[extra[1]]);
     if (path === '/transforms/connections') return json(options.connections ?? []);
     if (path === '/transforms' && method === 'GET') {
       return json({ items: projects, page: { total: projects.length, limit: 50, offset: 0 } });
@@ -97,7 +120,8 @@ async function stub(page: Page, options: Options = {}) {
     if (path === `${base}/files/content` && method === 'PUT') {
       return json({
         revision_id: recorded.file.revision_id, revision_number: 9, content_hash: 'h',
-        file_count: 13, saved_paths: [recorded.file.path], parse_invocation_id: null,
+        file_count: 13, saved_paths: [recorded.file.path],
+        parse_invocation_id: options.parseAfterSave ?? null,
       });
     }
     if (path === `${base}/files/content`) return json(recorded.file);
@@ -346,5 +370,134 @@ test.describe('Workbench copy', () => {
     await page.locator('header button').last().click();
     await expect(page.getByText('Generate the catalog and the docs')).toBeVisible();
     await expect(page.getByText('Sinh catalog')).toHaveCount(0);
+  });
+});
+
+// Second hands-on pass (2026-11-28): the five UX faults left after the first.
+
+test.describe('Choosing where a project runs', () => {
+  test('existing connections are the question; the system is not asked again', async ({ page }) => {
+    await stub(page, {
+      systems: [PG_SYSTEM, BQ_SYSTEM],
+      connections: [connection('c-pg', 'Analytics warehouse', 'destination-postgres'),
+                    connection('c-bq', 'Marketing lake', 'destination-bigquery')],
+    });
+    await page.goto(`/workspaces/${WS}/transforms/new`);
+    await page.getByRole('button', { name: 'Continue' }).click();
+
+    await expect(page.getByText('Which connection should it run on?')).toBeVisible();
+    // Each connection carries its system; no adapter version, no empty badge.
+    await expect(page.getByRole('button', { name: /Marketing lake/ })).toContainText('BigQuery');
+    await expect(page.getByText('dbt-postgres')).toHaveCount(0);
+    await expect(page.getByText('already set up')).toHaveCount(0);
+
+    // Locked, and saying why; picking one unlocks it and the reason goes.
+    await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    await expect(page.getByText('Pick a connection to continue')).toBeVisible();
+    await page.getByRole('button', { name: /Marketing lake/ }).click();
+    await expect(page.getByRole('button', { name: 'Continue' })).toBeEnabled();
+    await expect(page.getByText('Pick a connection to continue')).toHaveCount(0);
+  });
+
+  test('no connection yet: says so, then asks which system to connect', async ({ page }) => {
+    await stub(page, { systems: [PG_SYSTEM, BQ_SYSTEM], connections: [] });
+    await page.goto(`/workspaces/${WS}/transforms/new`);
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByText('This workspace has no warehouse connection yet')).toBeVisible();
+    await page.getByRole('button', { name: 'BigQuery', exact: true }).click();
+    await expect(page.getByText('Service account JSON')).toBeVisible();
+  });
+});
+
+test.describe('Advanced options tell the truth', () => {
+  test('blank fields show what the server will derive from the name', async ({ page }) => {
+    await stub(page, { connections: [connection('c-pg', 'Analytics warehouse', 'destination-postgres')] });
+    await page.goto(`/workspaces/${WS}/transforms/new`);
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByText('Name the project to create it')).toBeVisible();
+
+    await page.getByPlaceholder('Sales analytics').fill('Phân tích Bán hàng');
+    await page.getByRole('button', { name: 'Advanced options' }).click();
+    // The server's own slug: accents folded, not dropped.
+    await expect(page.getByPlaceholder('phan_tich_ban_hang', { exact: true })).toHaveCount(2);
+    await expect(page.getByPlaceholder('phan_tich_ban_hang_dev')).toBeVisible();
+    await expect(page.getByText('Each person writes to their own copy, e.g. phan_tich_ban_hang_dev_u…'))
+      .toBeVisible();
+
+    await page.getByRole('checkbox', { name: /separate schema per person/ }).uncheck();
+    await expect(page.getByText('Where the draft writes its results')).toBeVisible();
+  });
+});
+
+test.describe('One workspace, nothing to administer', () => {
+  test('walks straight in once, and stays on the chooser when sent back', async ({ page }) => {
+    await stub(page);
+    await page.goto('/workspaces');
+    await expect(page).toHaveURL(new RegExp(`/workspaces/${WS}/overview$`));
+    await page.goto('/workspaces');
+    await expect(page.getByText('AppBI Data Team').first()).toBeVisible();
+    await expect(page).toHaveURL(/\/workspaces$/);
+  });
+});
+
+test.describe('Preview is not a parse', () => {
+  test('saving keeps the rows and does not claim a Preview is running', async ({ page }) => {
+    const parse = {
+      ...recorded.invocation, id: 'parse-1', command: 'parse', selector: null,
+      status: 'RUNNING', preview: null, nodes: [], duration_seconds: null,
+    };
+    await stub(page, { parseAfterSave: 'parse-1', extraInvocations: { 'parse-1': parse } });
+    await openModel(page);
+    await previewButton(page).click();
+    await expect(page.locator('thead th').first()).toBeVisible();
+
+    await page.locator('.cm-content').first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' ');
+    await page.keyboard.press('Control+s');
+    await expect(page.getByText('dbt parse')).toBeVisible();
+    await page.getByRole('button', { name: 'Preview', exact: true }).last().click();
+    await expect(page.locator('thead th').first()).toBeVisible();
+    await expect(page.getByText('Running preview')).toHaveCount(0);
+  });
+
+  test('a locked Preview with no model open says to open one', async ({ page }) => {
+    await stub(page);
+    await page.goto(`/workspaces/${WS}/transforms/${P}`);
+    await expect(previewButton(page)).toBeDisabled();
+    await expect(previewButton(page)).toHaveAttribute('title', 'Open a model on the left to preview it');
+  });
+});
+
+test.describe('On a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('header does not overlap, and tree and editor take turns', async ({ page }) => {
+    await stub(page);
+    await page.goto(`/workspaces/${WS}/transforms/${P}`);
+    const title = page.locator('header').getByText(recorded.detail.name).first();
+    const schedule = page.locator('header').getByRole('button', { name: /Schedule/ });
+    await expect(schedule).toBeVisible();
+    const a = (await title.boundingBox())!;
+    const b = (await schedule.boundingBox())!;
+    const overlap = a.x < b.x + b.width && b.x < a.x + a.width
+      && a.y < b.y + b.height && b.y < a.y + a.height;
+    expect(overlap).toBe(false);
+    // Nothing runs off either edge of the screen.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    expect(b.x).toBeGreaterThanOrEqual(8);
+
+    const file = page.getByText('mart_channel_performance.sql').first();
+    await expect(file).toBeVisible();
+    await file.click();
+    const editor = page.locator('.cm-editor').first();
+    await expect(editor).toBeVisible();
+    expect((await editor.boundingBox())!.width).toBeGreaterThan(300);
+    await expect(page.getByText('stg_sessions.sql')).toBeHidden();
+
+    await page.getByRole('button', { name: 'Files' }).click();
+    await expect(page.getByText('stg_sessions.sql')).toBeVisible();
+    await expect(editor).toBeHidden();
   });
 });
