@@ -149,3 +149,32 @@ def test_analyst_cannot_schedule(field: dict) -> None:
     _refuses_operate(projects.update(
         None, ctx_for(template(Role.ANALYST)), _PROJECT, **field,
     ))
+
+
+# ── Preview keeps the query's column order ─────────────────────────────────
+# The payload is stored as JSONB, which re-sorts object keys by length; the
+# grid then showed `device, events, channel, ...` for a SELECT that started
+# with `channel`. The order now travels as a list, which JSONB leaves alone.
+
+def test_preview_records_the_selects_column_order() -> None:
+    from app.transforms.runtime.dbt import _preview
+
+    out = (
+        "12:00:01  Running with dbt=1.9\n"
+        '{"node": "mart", "show": ['
+        '{"channel": "direct", "device": "tablet", "sessions": 3, "conversion_rate": 79.1},'
+        '{"channel": "seo", "device": "mobile", "sessions": 4, "conversion_rate": 80}'
+        "]}\n"
+    )
+    preview = _preview(out)
+    assert preview is not None
+    assert preview["columns"] == ["channel", "device", "sessions", "conversion_rate"]
+    # The rows themselves are untouched.
+    assert preview["show"][1]["channel"] == "seo"
+
+
+def test_preview_with_no_rows_claims_no_columns() -> None:
+    from app.transforms.runtime.dbt import _preview
+
+    preview = _preview('{"node": "mart", "show": []}')
+    assert preview is not None and "columns" not in preview

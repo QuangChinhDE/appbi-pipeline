@@ -29,6 +29,7 @@ type Options = {
   canViewLogs?: boolean;
   projects?: typeof recorded.list.items;
   connections?: unknown[];
+  preview?: Record<string, unknown>;
 };
 
 async function stub(page: Page, options: Options = {}) {
@@ -56,6 +57,7 @@ async function stub(page: Page, options: Options = {}) {
   const invocation = {
     ...recorded.invocation,
     actions: { ...recorded.invocation.actions, can_view_logs: options.canViewLogs ?? true },
+    ...(options.preview ? { preview: options.preview } : {}),
   };
   const readiness = {
     environment_id: DEV,
@@ -92,7 +94,14 @@ async function stub(page: Page, options: Options = {}) {
     if (path === `${base}/environments/${DEV}/readiness`) return json(readiness);
     if (path === `${base}/environments`) return json(detail.environments);
     if (path === `${base}/files`) return json(recorded.files);
+    if (path === `${base}/files/content` && method === 'PUT') {
+      return json({
+        revision_id: recorded.file.revision_id, revision_number: 9, content_hash: 'h',
+        file_count: 13, saved_paths: [recorded.file.path], parse_invocation_id: null,
+      });
+    }
     if (path === `${base}/files/content`) return json(recorded.file);
+    if (path === `${base}/invocations` && method === 'POST') return json(invocation, 202);
     if (path === `${base}/problems`) return json(recorded.problems);
     if (path === `${base}/completions`) return json(recorded.completions);
     if (path === `${base}/resources/facets`) return json(recorded.facets);
@@ -259,8 +268,83 @@ test.describe('Schedules are operated, not authored', () => {
       await page.goto(`/workspaces/${WS}/transforms/${P}`);
       await page.locator('header').getByRole('button', { name: /Schedule/ }).click();
       const save = page.getByRole('button', { name: 'Save the schedule' });
-      if (enabled) await expect(save).toBeEnabled();
-      else await expect(save).toBeDisabled();
+      const why = page.getByText('Changing the schedule needs the Transform operate permission');
+      if (enabled) {
+        await expect(save).toBeEnabled();
+        await expect(why).toHaveCount(0);
+      } else {
+        await expect(save).toBeDisabled();
+        // A greyed-out Save with no reason reads as a broken form.
+        await expect(why).toBeVisible();
+      }
     });
   }
+});
+
+// Found by driving the real app by hand (2026-11-28).
+
+test.describe('Saving', () => {
+  test('Ctrl+S in the editor saves once', async ({ page }) => {
+    // The editor and the page both answered the shortcut; the two concurrent
+    // saves raced for one revision number and the loser showed a 409.
+    await stub(page);
+    const saves: Request[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/files/content') && request.method() === 'PUT') saves.push(request);
+    });
+    await openModel(page);
+    await page.locator('.cm-content').first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' -- edited');
+    await page.keyboard.press('Control+s');
+    await expect.poll(() => saves.length).toBe(1);
+    await page.waitForTimeout(1000);
+    expect(saves.length).toBe(1);
+  });
+});
+
+test.describe('Preview', () => {
+  test("shows columns in the query's order, not the stored key order", async ({ page }) => {
+    // The rows come back from JSONB with keys sorted by length; `columns`
+    // carries the SELECT's order.
+    const show = recorded.invocation.preview as { node: string; show: unknown[] };
+    const columns = ['channel', 'device', 'sessions', 'events', 'purchases', 'conversion_rate'];
+    await stub(page, { preview: { ...show, columns } });
+    await openModel(page);
+    await previewButton(page).click();
+    const headers = page.locator('thead th');
+    await expect(headers.first()).toHaveText('channel');
+    expect(await headers.allInnerTexts()).toEqual(columns);
+  });
+});
+
+test.describe('Project list', () => {
+  test('a draft never published says "Not published" once, not twice', async ({ page }) => {
+    const draft = {
+      ...recorded.list.items[0], has_unpublished_changes: true, active_release: null,
+    } as unknown as (typeof recorded.list.items)[number];
+    await stub(page, { projects: [draft, recorded.list.items[1]] });
+    await page.addInitScript((ws) => window.sessionStorage.setItem(`appbi:tf:landed:${ws}`, '1'), WS);
+    await page.goto(`/workspaces/${WS}/transforms`);
+    const row = page.getByRole('listitem').filter({ hasText: draft.name });
+    await expect(row).toBeVisible();
+    await expect(row.getByText('Not published', { exact: true })).toHaveCount(1);
+  });
+});
+
+test.describe('Workbench copy', () => {
+  test('the command bar suggests a command without naming a model that is not there', async ({ page }) => {
+    await stub(page);
+    await page.goto(`/workspaces/${WS}/transforms/${P}`);
+    await expect(page.getByPlaceholder(/Type a dbt command/)).toBeVisible();
+    await expect(page.getByPlaceholder('dbt build --select +fct_orders')).toHaveCount(0);
+  });
+
+  test('the docs action reads in the interface language', async ({ page }) => {
+    await stub(page);
+    await page.goto(`/workspaces/${WS}/transforms/${P}`);
+    await page.locator('header button').last().click();
+    await expect(page.getByText('Generate the catalog and the docs')).toBeVisible();
+    await expect(page.getByText('Sinh catalog')).toHaveCount(0);
+  });
 });

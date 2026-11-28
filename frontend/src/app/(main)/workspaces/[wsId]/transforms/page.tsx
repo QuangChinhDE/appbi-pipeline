@@ -230,7 +230,9 @@ function ProjectRow({ project }: { project: Transform }) {
           <span className="hidden shrink-0 text-tiny text-text-tertiary sm:block">
             {t('tf.list.releaseShort', { n: project.active_release.release_number })}
           </span>
-        ) : (
+        ) : project.has_unpublished_changes ? null : (
+          // The badge above already says it; saying it twice in one row
+          // reads as two different problems.
           <span className="hidden shrink-0 text-tiny text-text-quaternary sm:block">
             {t('tf.list.unpublished')}
           </span>

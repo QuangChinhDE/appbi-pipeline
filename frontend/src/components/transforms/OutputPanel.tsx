@@ -185,12 +185,19 @@ function PreviewTab({ preview, loading }: { preview: PreviewResult | null; loadi
   }, [preview]);
 
   const columns = React.useMemo(() => {
+    // Stored rows come back from JSONB with their keys re-sorted, so the
+    // backend records the query's own order as a list. Older previews lack
+    // it and fall back to the keys.
+    const declared = (preview as Record<string, unknown> | null)?.columns;
+    if (Array.isArray(declared) && declared.every((c) => typeof c === 'string')) {
+      return declared as string[];
+    }
     const seen: string[] = [];
     rows.forEach((row) => Object.keys(row).forEach((key) => {
       if (!seen.includes(key)) seen.push(key);
     }));
     return seen;
-  }, [rows]);
+  }, [preview, rows]);
 
   const downloadCsv = () => {
     const escape = (value: unknown) => {

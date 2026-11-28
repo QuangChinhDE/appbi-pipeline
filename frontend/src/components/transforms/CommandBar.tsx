@@ -235,7 +235,7 @@ export function CommandBar({
             if (event.key === 'Escape') setOpen(false);
             if (event.key === 'ArrowUp' && !value && history[0]) setValue(history[0]);
           }}
-          placeholder="dbt build --select +fct_orders"
+          placeholder={t('tf.cmd.placeholder')}
           disabled={disabled}
           spellCheck={false}
           className={cn(

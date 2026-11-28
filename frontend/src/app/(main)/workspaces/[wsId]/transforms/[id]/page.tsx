@@ -547,6 +547,10 @@ export default function TransformWorkbenchPage() {
     const onKeyDown = (event: KeyboardEvent) => {
       const meta = event.metaKey || event.ctrlKey;
       if (!meta) return;
+      // The editor binds the same keys and has already saved; reacting again
+      // sent a second, concurrent save that lost the race for the next
+      // revision number and surfaced as a 409.
+      if (event.defaultPrevented) return;
       if (event.key === 's') {
         event.preventDefault();
         if (event.shiftKey) saveAll.mutate();
@@ -771,7 +775,7 @@ export default function TransformWorkbenchPage() {
                 onSelect: () => run.mutate({ command: 'deps' }),
               },
               {
-                id: 'docs-generate', label: 'Sinh catalog',
+                id: 'docs-generate', label: t('tf.cmd.docs'),
                 description: t('tfw.docsGenerateHint'),
                 onSelect: () => run.mutate({ command: 'docs-generate' }),
               },

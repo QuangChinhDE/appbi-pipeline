@@ -454,3 +454,41 @@ async def test_defer_never_reads_another_projects_production(world: World) -> No
                    .where(TransformArtifactBundle.manifest_storage_key.like(f"%{SUFFIX}")))).all()
     assert bundles, "the other project's bundles should exist for this to mean anything"
     assert prepared.defer_manifest_key is None
+
+
+# ── saving: two at once must take turns, not collide ───────────────────────
+# Found by hand: Ctrl+S in the editor fired two saves, the second lost the
+# race for the next revision number and the person read "That name already
+# exists in this workspace".
+
+async def _two_saves_at_once(world: World, path: str, expected: str | None):
+    import asyncio
+
+    analyst = world.clients["analyst"]
+    body = lambda text: {"path": path, "content": text, "expected_revision_id": expected}  # noqa: E731
+    return await asyncio.gather(
+        analyst.put(f"/transforms/{world.project_id}/files/content", json=body("select 1 as a")),
+        analyst.put(f"/transforms/{world.project_id}/files/content", json=body("select 2 as b")),
+    )
+
+
+async def test_concurrent_saves_both_land_as_successive_revisions(world: World) -> None:
+    first, second = await _two_saves_at_once(world, "models/race_a.sql", None)
+    assert (first.status_code, second.status_code) == (200, 200), (first.text, second.text)
+    numbers = sorted([first.json()["revision_number"], second.json()["revision_number"]])
+    assert numbers[1] == numbers[0] + 1
+
+
+async def test_concurrent_saves_from_one_revision_one_is_told_it_is_stale(world: World) -> None:
+    analyst = world.clients["analyst"]
+    r = await analyst.put(f"/transforms/{world.project_id}/files/content",
+                          json={"path": "models/race_b.sql", "content": "select 0 as z"})
+    assert r.status_code == 200, r.text
+    base = r.json()["revision_id"]
+
+    first, second = await _two_saves_at_once(world, "models/race_b.sql", base)
+    codes = sorted([first.status_code, second.status_code])
+    assert codes == [200, 409], (first.text, second.text)
+    loser = first if first.status_code == 409 else second
+    # The conflict the editor knows how to show, not a database constraint.
+    assert loser.json()["error"]["code"] == "TRANSFORM_REVISION_STALE", loser.text
