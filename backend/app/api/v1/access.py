@@ -156,6 +156,12 @@ class TeamMembers(BaseModel):
     user_ids: list[uuid.UUID]
 
 
+async def _one_team(session, ctx, team_id: uuid.UUID) -> dict:
+    """The team as listed: one shape for every response that returns a team."""
+    return next(t for t in await resource_access.list_teams(session, ctx.workspace_id)
+                if t["id"] == str(team_id))
+
+
 @structure_router.get("/teams")
 async def list_teams(session: SessionDep, ctx: CtxDep) -> list[dict]:
     ctx.require(Module.MEMBERS, Action.VIEW)
@@ -171,19 +177,19 @@ async def create_team(payload: NamedCreate, session: SessionDep, ctx: CtxDep) ->
 
 @structure_router.patch("/teams/{team_id}")
 async def update_team(team_id: uuid.UUID, payload: NamedUpdate,
-                      session: SessionDep, ctx: CtxDep) -> list[dict]:
+                      session: SessionDep, ctx: CtxDep) -> dict:
     await resource_access.update_team(session, ctx, team_id, name=payload.name,
                                       description=payload.description)
     await session.commit()
-    return await resource_access.list_teams(session, ctx.workspace_id)
+    return await _one_team(session, ctx, team_id)
 
 
 @structure_router.put("/teams/{team_id}/members")
 async def set_team_members(team_id: uuid.UUID, payload: TeamMembers,
-                           session: SessionDep, ctx: CtxDep) -> list[dict]:
+                           session: SessionDep, ctx: CtxDep) -> dict:
     await resource_access.set_team_members(session, ctx, team_id, payload.user_ids)
     await session.commit()
-    return await resource_access.list_teams(session, ctx.workspace_id)
+    return await _one_team(session, ctx, team_id)
 
 
 @structure_router.delete("/teams/{team_id}", status_code=204)
@@ -208,11 +214,12 @@ async def create_project(payload: NamedCreate, session: SessionDep, ctx: CtxDep)
 
 @structure_router.patch("/projects/{project_id}")
 async def update_project(project_id: uuid.UUID, payload: NamedUpdate,
-                         session: SessionDep, ctx: CtxDep) -> list[dict]:
+                         session: SessionDep, ctx: CtxDep) -> dict:
     await resource_access.update_project(session, ctx, project_id, name=payload.name,
                                          description=payload.description)
     await session.commit()
-    return await resource_access.list_projects(session, ctx)
+    return next(p for p in await resource_access.list_projects(session, ctx)
+                if p["id"] == str(project_id))
 
 
 @structure_router.delete("/projects/{project_id}", status_code=204)
