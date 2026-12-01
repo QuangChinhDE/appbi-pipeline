@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  CheckCircle2, Copy, GitBranch, Power, RefreshCw, Save, Trash2, Wand2,
+  CheckCircle2, Copy, GitBranch, Lock, Power, RefreshCw, Save, Share2, Trash2, Wand2,
 } from 'lucide-react';
 
 import { ApiError, destinationApi, sourceApi } from '@/lib/api';
@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/Button';
 import { Input, Label, Textarea } from '@/components/ui/Input';
 import { Badge } from '@/components/ui/Badge';
 import { ConfirmDialog, Modal } from '@/components/ui/Modal';
+import { ShareDialog } from '@/components/settings/ShareDialog';
 import { EmptyState, ErrorState, Spinner } from '@/components/ui/Feedback';
 import { Tabs } from '@/components/ui/Tabs';
 import { Card, DetailBody, DetailHeader, ModuleOverview } from '@/components/layout/PageLayout';
@@ -48,6 +49,7 @@ export function ActorDetailPage({ kind, actorId }: { kind: Kind; actorId: string
   const { tab, setTab, hrefForTab } = useUrlTab(ACTOR_TABS, 'overview');
   const [failure, setFailure] = React.useState<RemediationInput | null>(null);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
+  const [sharing, setSharing] = React.useState(false);
   const [dependencies, setDependencies] = React.useState<{ id: string; name: string }[] | null>(null);
 
   const { data: actor, isLoading, error, refetch } = useQuery({
@@ -164,6 +166,11 @@ export function ActorDetailPage({ kind, actorId }: { kind: Kind; actorId: string
             {actor.status !== 'ACTIVE' && (
               <Badge variant="neutral" size="sm">{t('common.disabled')}</Badge>
             )}
+            {actor.access_mode === 'restricted' && (
+              <Badge variant="neutral" size="sm" data-testid="restricted-badge">
+                <Lock className="mr-1 inline h-3 w-3" aria-hidden />{t('access.mode.restricted')}
+              </Badge>
+            )}
           </>
         }
         actions={
@@ -223,6 +230,19 @@ export function ActorDetailPage({ kind, actorId }: { kind: Kind; actorId: string
                 leadingIcon={<Copy className="h-3.5 w-3.5" />}
               >
                 {t('actor.duplicate')}
+              </Button>
+            )}
+            {/* Sources and destinations are shared like pipelines: with a
+                workspace that keeps new rows private, this is the only way a
+                colleague gets to build a pipeline from one. */}
+            {actions.includes('MANAGE_ACCESS') && (
+              <Button
+                variant="ghost"
+                onClick={() => setSharing(true)}
+                leadingIcon={<Share2 className="h-3.5 w-3.5" />}
+                data-testid="actor-share"
+              >
+                {t('access.share')}
               </Button>
             )}
             {actions.includes('DELETE') && (
@@ -394,6 +414,16 @@ export function ActorDetailPage({ kind, actorId }: { kind: Kind; actorId: string
           </div>
         )}
       </DetailBody>
+
+      {actions.includes('MANAGE_ACCESS') && (
+        <ShareDialog
+          open={sharing}
+          onClose={() => setSharing(false)}
+          resourceType={isSource ? 'SOURCE' : 'DESTINATION'}
+          resourceId={actor.id}
+          resourceName={actor.name}
+        />
+      )}
 
       <ConfirmDialog
         open={confirmDelete}
