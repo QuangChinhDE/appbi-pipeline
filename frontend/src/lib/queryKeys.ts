@@ -7,6 +7,8 @@ export const qk = {
   workspace: (ws: string) => ['workspace', ws] as const,
   settings: (ws: string) => ['workspace', ws, 'settings'] as const,
   members: (ws: string) => ['workspace', ws, 'members'] as const,
+  teams: (ws: string) => ['workspace', ws, 'teams'] as const,
+  projects: (ws: string) => ['workspace', ws, 'projects'] as const,
   // Organisation data sits above the workspace, but *which* organisation
   // depends on the workspace in use -- so it stays under the workspace key and
   // a switch evicts it like everything else.

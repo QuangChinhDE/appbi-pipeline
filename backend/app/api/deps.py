@@ -154,6 +154,7 @@ async def request_context(
         workspace_settings={
             "allow_save_without_test": workspace.allow_save_without_test,
             "auto_accept_additive_schema": workspace.auto_accept_additive_schema,
+            "restrict_new_resources": workspace.restrict_new_resources,
         },
         permission_overrides=chosen.permissions,
     )

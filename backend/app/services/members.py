@@ -33,7 +33,7 @@ from app.core.permissions import (
     is_workspace_admin, level_of, parse_overrides, serialise, template, workspace_actions,
 )
 from app.core.security import hash_password, password_problems
-from app.models.access import ResourceGrant
+from app.models.access import ResourceGrant, TeamMember
 from app.models.identity import Membership, User
 from app.schemas.domain import MemberInvite, MemberRoleUpdate, MemberView
 from app.services import audit
@@ -265,6 +265,10 @@ async def revoke_resource_grants(
         ResourceGrant.principal_type == "user",
         ResourceGrant.principal_id == user_id,
     ))
+    # Nor any team seat: a team grant would otherwise keep reaching them if
+    # they were ever given a seat here again.
+    await session.execute(delete(TeamMember).where(
+        TeamMember.workspace_id == workspace_id, TeamMember.user_id == user_id))
 
 
 async def remove(

@@ -1490,6 +1490,8 @@ export interface WorkspaceSettings {
   timezone: string;
   allow_save_without_test: boolean;
   auto_accept_additive_schema: boolean;
+  /** New sources, destinations and pipelines start restricted to their creator. */
+  restrict_new_resources: boolean;
   min_schedule_interval_seconds: number;
   max_concurrent_runs_per_workspace: number;
 }
@@ -1782,12 +1784,19 @@ export interface SqlImportResult {
 
 
 // ── per-resource access (User x Scope x Resource x Action) ────────────────
-export type ShareableResource = 'PIPELINE' | 'SOURCE' | 'DESTINATION';
+export type ShareableResource = 'PIPELINE' | 'SOURCE' | 'DESTINATION' | 'PROJECT';
+export type PrincipalType = 'user' | 'team';
 export type AccessMode = 'inherit' | 'restricted';
 
 export interface ResourceGrantEntry {
   id: string;
-  user_id: string;
+  principal_type: PrincipalType;
+  principal_id: string;
+  /** Null for a team grant. */
+  user_id: string | null;
+  /** Null for a person grant. */
+  team_id: string | null;
+  /** For a team grant this is the team name and `email` is null. */
   email: string | null;
   full_name: string | null;
   /** What was granted on this one resource. */
@@ -1810,6 +1819,28 @@ export interface ResourceAccess {
   grantable_actions: string[];
   my_actions: string[];
   grants: ResourceGrantEntry[];
+  /** The project this row is filed under, if any. */
+  project: { id: string; name: string } | null;
+}
+
+export interface TeamMember {
+  user_id: string;
+  email: string;
+  full_name: string;
+}
+
+export interface Team {
+  id: string;
+  name: string;
+  description: string | null;
+  members: TeamMember[];
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  description: string | null;
+  counts: Partial<Record<'PIPELINE' | 'SOURCE' | 'DESTINATION', number>>;
 }
 
 export interface AccessCandidate {

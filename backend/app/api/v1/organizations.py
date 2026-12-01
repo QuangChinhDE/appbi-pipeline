@@ -179,25 +179,20 @@ async def _hidden_pipelines_across(session, ctx, workspace_ids) -> set[uuid.UUID
     Visible when the caller reaches every workspace, administers members in
     that workspace, or holds a live grant with `view` on it.
     """
-    from app.core.db import utcnow
-    from app.models.access import ResourceGrant
+    from app.services import resource_access
 
     if not workspace_ids or ctx.can_org(Action.ACCESS_ALL_WORKSPACES):
         return set()
     seats = await _my_memberships(session, ctx)
     admin_ws = {ws for ws, m in seats.items()
                 if Action.EDIT in workspace_actions(m.permissions).get(Module.MEMBERS, set())}
-    granted = select(ResourceGrant.resource_id).where(
-        ResourceGrant.resource_type == "PIPELINE",
-        ResourceGrant.principal_type == "user",
-        ResourceGrant.principal_id == ctx.user_id,
-        ResourceGrant.actions.contains(["view"]),
-        or_(ResourceGrant.expires_at.is_(None), ResourceGrant.expires_at > utcnow()),
-    )
+    # Directly, through a team, or through the pipeline's project.
+    direct, filed = resource_access.granted_view(
+        resource_access.KINDS["PIPELINE"], ctx.user_id)
     rows = await session.scalars(select(Pipeline.id).where(
         Pipeline.workspace_id.in_([w for w in workspace_ids if w not in admin_ws]),
         Pipeline.access_mode == "restricted",
-        ~Pipeline.id.in_(granted),
+        ~or_(direct, filed),
     ))
     return set(rows.all())
 

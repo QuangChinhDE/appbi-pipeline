@@ -453,6 +453,7 @@ async def workspace_settings(session: SessionDep, ctx: CtxDep) -> dict:
         "timezone": workspace.timezone,
         "allow_save_without_test": workspace.allow_save_without_test,
         "auto_accept_additive_schema": workspace.auto_accept_additive_schema,
+        "restrict_new_resources": workspace.restrict_new_resources,
         "min_schedule_interval_seconds": settings.min_schedule_interval_seconds,
         "max_concurrent_runs_per_workspace": settings.max_concurrent_runs_per_workspace,
     }
@@ -465,7 +466,13 @@ async def update_workspace_settings(
     ctx.require(Module.SETTINGS, Action.EDIT)
     workspace = await session.get(Workspace, ctx.workspace_id)
     before = {"name": workspace.name, "timezone": workspace.timezone,
-              "allow_save_without_test": workspace.allow_save_without_test}
+              "allow_save_without_test": workspace.allow_save_without_test,
+              "restrict_new_resources": workspace.restrict_new_resources}
+    if payload.restrict_new_resources is not None:
+        # Who sees new work is an access decision, not a preference: the same
+        # people who decide everybody's permissions decide this.
+        ctx.require(Module.MEMBERS, Action.EDIT)
+        workspace.restrict_new_resources = payload.restrict_new_resources
     if payload.name is not None:
         workspace.name = payload.name
     if payload.timezone is not None:
@@ -479,7 +486,9 @@ async def update_workspace_settings(
     await audit.record(session, ctx, "workspace.settings.updated", resource_type="WORKSPACE",
                        resource_id=workspace.id, resource_name=workspace.name,
                        before=before, after={"name": workspace.name,
-                                             "timezone": workspace.timezone})
+                                             "timezone": workspace.timezone,
+                                             "restrict_new_resources":
+                                                 workspace.restrict_new_resources})
     await session.commit()
     return await workspace_settings(session, ctx)
 

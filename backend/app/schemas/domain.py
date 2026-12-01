@@ -156,6 +156,7 @@ class WorkspaceSettingsUpdate(BaseModel):
     timezone: str | None = None
     allow_save_without_test: bool | None = None
     auto_accept_additive_schema: bool | None = None
+    restrict_new_resources: bool | None = None
 
 
 class MemberView(BaseModel):
@@ -509,6 +510,8 @@ class ActorView(ORMModel):
     available_actions: list[str] = Field(default_factory=list)
     #: `inherit` or `restricted` (see `app.services.resource_access`).
     access_mode: str = "inherit"
+    #: The project the row is filed in, whose grants also apply to it.
+    project_id: uuid.UUID | None = None
 
 
 class ActorDetail(ActorView):
@@ -648,6 +651,8 @@ class PipelineView(BaseModel):
     available_actions: list[str] = Field(default_factory=list)
     #: `inherit` or `restricted` (see `app.services.resource_access`).
     access_mode: str = "inherit"
+    #: The project the row is filed in, whose grants also apply to it.
+    project_id: uuid.UUID | None = None
 
 
 class StreamSyncState(BaseModel):

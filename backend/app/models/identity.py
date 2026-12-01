@@ -142,6 +142,11 @@ class Workspace(Base, TimestampMixin):
     engine_workspace_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
     allow_save_without_test: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     auto_accept_additive_schema: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    #: New sources, destinations and pipelines start restricted, granted to
+    #: their creator: closed by default, opened by grant. Off keeps the
+    #: historical behaviour, where a new row is visible to its whole module.
+    restrict_new_resources: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=sa_false(), nullable=False)
 
     memberships: Mapped[list["Membership"]] = relationship(
         back_populates="workspace", cascade="all, delete-orphan"
