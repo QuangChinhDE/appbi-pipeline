@@ -7,10 +7,12 @@ import { useI18n } from '@/providers/LanguageProvider';
 import { cn } from '@/lib/utils';
 
 interface SettingsTab {
-  id: 'workspace' | 'engine';
+  id: 'workspace' | 'teams' | 'engine';
   href: string;
   labelKey: string;
   adminOnly?: boolean;
+  /** Shown only to whoever may read workspace members. */
+  membersOnly?: boolean;
 }
 
 // What is left is what genuinely belongs to *this* workspace. Members and the
@@ -18,12 +20,13 @@ interface SettingsTab {
 // more than one workspace and neither could be answered from inside one.
 const TABS: SettingsTab[] = [
   { id: 'workspace', href: '/settings/workspace', labelKey: 'settings.workspace' },
+  { id: 'teams', href: '/settings/teams', labelKey: 'settings.teams', membersOnly: true },
   { id: 'engine', href: '/settings/engine', labelKey: 'settings.engine', adminOnly: true },
 ];
 
 export function SettingsTabs({ active }: { active: SettingsTab['id'] }) {
   const { t } = useI18n();
-  const { isPlatformAdmin } = usePermissions();
+  const { can, isPlatformAdmin } = usePermissions();
 
   return (
     <nav
@@ -32,6 +35,7 @@ export function SettingsTabs({ active }: { active: SettingsTab['id'] }) {
     >
       {TABS
         .filter((tab) => !tab.adminOnly || isPlatformAdmin)
+        .filter((tab) => !tab.membersOnly || can('members', 'view'))
         .map((tab) => (
         <Link
           key={tab.id}

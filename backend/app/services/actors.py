@@ -611,6 +611,8 @@ async def create(
     session.add(actor)
     connector.usage_count += 1
     await session.flush()
+    from app.services import resource_access
+    await resource_access.on_create(session, ctx, _rkind(kind), actor)
 
     await _upsert_mapping(session, ctx, kind, actor_id, ref, connector.version)
     await audit.record(

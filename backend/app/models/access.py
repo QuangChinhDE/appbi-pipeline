@@ -1,5 +1,9 @@
 """Per-resource grants: who may do what on one pipeline, source or destination.
 
+A grant's principal is a person or a team; its resource is one row or a
+project. A grant on a PROJECT applies to every source, destination and
+pipeline filed in that project (see `app.services.resource_access`).
+
 One table for every resource type, so a second shareable type is a new value in
 `resource_type`, not a second permission system.
 
@@ -15,14 +19,59 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, TimestampMixin
 
-RESOURCE_TYPES = ("PIPELINE", "SOURCE", "DESTINATION", "TRANSFORM")
-PRINCIPAL_TYPES = ("user",)
+RESOURCE_TYPES = ("PIPELINE", "SOURCE", "DESTINATION", "TRANSFORM", "PROJECT")
+PRINCIPAL_TYPES = ("user", "team")
+
+
+class Team(Base, TimestampMixin):
+    """A named set of workspace members a grant can be given to at once."""
+
+    __tablename__ = "teams"
+    __table_args__ = (UniqueConstraint("workspace_id", "name", name="uq_team_ws_name"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False,
+        index=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
+class TeamMember(Base):
+    __tablename__ = "team_members"
+    __table_args__ = (Index("ix_team_members_user", "workspace_id", "user_id"),)
+
+    team_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    #: Denormalised from the team so "my teams here" is one indexed lookup.
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+
+
+class Project(Base, TimestampMixin):
+    """A folder of sources, destinations and pipelines whose grants they inherit."""
+
+    __tablename__ = "projects"
+    __table_args__ = (UniqueConstraint("workspace_id", "name", name="uq_project_ws_name"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False,
+        index=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
 
 class ResourceGrant(Base, TimestampMixin):
@@ -31,9 +80,9 @@ class ResourceGrant(Base, TimestampMixin):
         UniqueConstraint("resource_type", "resource_id", "principal_type", "principal_id",
                          name="uq_resource_grant_principal"),
         CheckConstraint(
-            "resource_type IN ('PIPELINE','SOURCE','DESTINATION','TRANSFORM')",
+            "resource_type IN ('PIPELINE','SOURCE','DESTINATION','TRANSFORM','PROJECT')",
             name="ck_resource_grant_type"),
-        CheckConstraint("principal_type IN ('user')", name="ck_resource_grant_principal"),
+        CheckConstraint("principal_type IN ('user','team')", name="ck_resource_grant_principal"),
         Index("ix_resource_grants_principal", "workspace_id", "principal_type",
               "principal_id", "resource_type"),
         Index("ix_resource_grants_resource", "resource_type", "resource_id"),

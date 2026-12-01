@@ -486,6 +486,7 @@ async def create(session: AsyncSession, ctx: RequestContext, payload) -> Pipelin
     )
     session.add(pipeline)
     await session.flush()
+    await resource_access.on_create(session, ctx, PIPELINE_KIND, pipeline)
 
     for entry in resolved:
         session.add(PipelineStream(

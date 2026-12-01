@@ -36,6 +36,7 @@ import type {
   TransformInvocationDetail, TransformLineage, TransformLogPage,
   TransformProblems, TransformRelease, TransformSearch, TransformSystem,
   WarehouseBrowse, WarehouseConnection,
+  Project, Team,
 } from './types';
 
 const BASE = '/api/v1';
@@ -289,8 +290,37 @@ export const accessApi = {
     put<ResourceAccess>(`${resourcePath(type, id)}/grants/${userId}`, body),
   revoke: (type: ShareableResource, id: string, userId: string) =>
     del<void>(`${resourcePath(type, id)}/grants/${userId}`),
+  teamCandidates: (type: ShareableResource, id: string) =>
+    get<Team[]>(`${resourcePath(type, id)}/team-candidates`),
+  putTeamGrant: (type: ShareableResource, id: string, teamId: string,
+                 body: { actions: string[]; expires_at?: string | null }) =>
+    put<ResourceAccess>(`${resourcePath(type, id)}/team-grants/${teamId}`, body),
+  revokeTeam: (type: ShareableResource, id: string, teamId: string) =>
+    del<void>(`${resourcePath(type, id)}/team-grants/${teamId}`),
+  /** File the row under a project (which also makes it restricted), or unfile it. */
+  setProject: (type: ShareableResource, id: string, projectId: string | null) =>
+    put<ResourceAccess>(`/resources/${type}/${id}/project`, { project_id: projectId }),
   /** One person's per-resource grants in the current workspace. */
   grantsOf: (userId: string) => get<UserResourceGrant[]>(`/resources/grants/${userId}`),
+};
+
+// ── teams and projects ─────────────────────────────────────────────────────
+export const teamApi = {
+  list: () => get<Team[]>('/teams'),
+  create: (body: { name: string; description?: string | null }) => post<Team>('/teams', body),
+  update: (id: string, body: { name?: string; description?: string | null }) =>
+    patch<Team>(`/teams/${id}`, body),
+  setMembers: (id: string, userIds: string[]) =>
+    put<Team>(`/teams/${id}/members`, { user_ids: userIds }),
+  remove: (id: string) => del<void>(`/teams/${id}`),
+};
+
+export const projectApi = {
+  list: () => get<Project[]>('/projects'),
+  create: (body: { name: string; description?: string | null }) => post<Project>('/projects', body),
+  update: (id: string, body: { name?: string; description?: string | null }) =>
+    patch<Project>(`/projects/${id}`, body),
+  remove: (id: string) => del<void>(`/projects/${id}`),
 };
 
 // ── connector builder ──────────────────────────────────────────────────────

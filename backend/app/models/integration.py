@@ -34,6 +34,12 @@ class _ActorMixin:
     access_mode: Mapped[str] = mapped_column(
         String(16), nullable=False, default="inherit", server_default="inherit"
     )
+    #: The project this row is filed in; its grants apply here too. A project
+    #: deleted leaves the row where it was, restricted, out of any project.
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True,
+        index=True,
+    )
 
 
 class Source(Base, TimestampMixin, _ActorMixin):

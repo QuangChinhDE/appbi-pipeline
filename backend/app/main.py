@@ -186,6 +186,6 @@ for router in (
     auth.router, actors.sources_router, actors.destinations_router, schema.router,
     pipelines.router, transform_api.router, transform_api.invocation_router,
     runs.router, ops.router, ops.admin_router, builder.router, builder_ai.router,
-    oauth.router, organizations.router, access.router,
+    oauth.router, organizations.router, access.router, access.structure_router,
 ):
     app.include_router(router, prefix=API_PREFIX)

@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Lock, Trash2, Users } from 'lucide-react';
+import { FolderOpen, Lock, Trash2, Users, UsersRound } from 'lucide-react';
 import * as React from 'react';
 
 import { Badge } from '@/components/ui/Badge';
@@ -10,9 +10,11 @@ import { ErrorState, Spinner } from '@/components/ui/Feedback';
 import { Checkbox, Input, Select } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
 import { useWorkspaceId } from '@/hooks/use-current-user';
+import { usePermissions } from '@/hooks/use-permissions';
 import { toastError, toastSuccess } from '@/hooks/use-toast';
-import { accessApi } from '@/lib/api';
-import type { AccessMode, ResourceGrantEntry, ShareableResource } from '@/lib/types';
+import { accessApi, projectApi } from '@/lib/api';
+import { qk } from '@/lib/queryKeys';
+import type { AccessMode, ResourceGrantEntry, ShareableResource, Team } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/providers/LanguageProvider';
 
@@ -74,6 +76,18 @@ export function ShareDialog({
     queryFn: () => accessApi.candidates(resourceType, resourceId),
     enabled: open,
   });
+  const teamCandidates = useQuery({
+    queryKey: [...key, 'team-candidates'],
+    queryFn: () => accessApi.teamCandidates(resourceType, resourceId),
+    enabled: open,
+  });
+  // A project has no mode and cannot itself be filed under a project.
+  const isProject = resourceType === 'PROJECT';
+  const projects = useQuery({
+    queryKey: qk.projects(workspaceId),
+    queryFn: projectApi.list,
+    enabled: open && !isProject,
+  });
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['workspace', workspaceId] });
 
@@ -89,12 +103,33 @@ export function ShareDialog({
     onSuccess: () => { refresh(); toastSuccess(t('access.saved')); },
     onError: (caught) => toastError(caught),
   });
+  const putTeamGrant = useMutation({
+    mutationFn: (body: { teamId: string; actions: string[]; expiresAt: string | null }) =>
+      accessApi.putTeamGrant(resourceType, resourceId, body.teamId,
+                             { actions: body.actions, expires_at: body.expiresAt }),
+    onSuccess: () => { refresh(); toastSuccess(t('access.saved')); },
+    onError: (caught) => toastError(caught),
+  });
   const revoke = useMutation({
     mutationFn: (userId: string) => accessApi.revoke(resourceType, resourceId, userId),
     onSuccess: () => { refresh(); toastSuccess(t('access.revoked')); },
     onError: (caught) => toastError(caught),
   });
+  const revokeTeam = useMutation({
+    mutationFn: (teamId: string) => accessApi.revokeTeam(resourceType, resourceId, teamId),
+    onSuccess: () => { refresh(); toastSuccess(t('access.revoked')); },
+    onError: (caught) => toastError(caught),
+  });
+  const { can } = usePermissions();
+  const canFile = can('members', 'edit');
+  const setProject = useMutation({
+    mutationFn: (projectId: string | null) =>
+      accessApi.setProject(resourceType, resourceId, projectId),
+    onSuccess: () => { refresh(); toastSuccess(t('access.saved')); },
+    onError: (caught) => toastError(caught),
+  });
 
+  const [principal, setPrincipal] = React.useState<'user' | 'team'>('user');
   const [adding, setAdding] = React.useState('');
   const [newActions, setNewActions] = React.useState<string[]>(['view']);
   const [newExpiry, setNewExpiry] = React.useState('');
@@ -102,10 +137,17 @@ export function ShareDialog({
   const data = access.data;
   const grantable = ACTION_ORDER.filter((a) => data?.grantable_actions.includes(a));
   const mine = new Set(data?.my_actions ?? []);
-  const granted = new Set(data?.grants.map((g) => g.user_id) ?? []);
+  const granted = new Set(data?.grants.map((g) => g.principal_id) ?? []);
   const pickable = (candidates.data ?? []).filter((c) => !c.is_me && !granted.has(c.user_id));
-  const chosen = candidates.data?.find((c) => c.user_id === adding);
-  const restricted = data?.access_mode === 'restricted';
+  const pickableTeams = (teamCandidates.data ?? []).filter((team) => !granted.has(team.id));
+  const teamsById = new Map<string, Team>(
+    (teamCandidates.data ?? []).map((team) => [team.id, team]));
+  const chosen = principal === 'user'
+    ? candidates.data?.find((c) => c.user_id === adding) : undefined;
+  const restricted = isProject || data?.access_mode === 'restricted';
+  const busy = putGrant.isPending || revoke.isPending
+    || putTeamGrant.isPending || revokeTeam.isPending;
+  const resetAdd = () => { setAdding(''); setNewActions(['view']); setNewExpiry(''); };
 
   const actionLabel = (action: string) =>
     (ACTION_LABEL_KEYS[action] ? t(ACTION_LABEL_KEYS[action]) : action);
@@ -125,7 +167,8 @@ export function ShareDialog({
       )}
       {data && (
         <div className="space-y-5" data-testid="share-dialog">
-          {/* General access: inherit or restricted. */}
+          {/* General access: inherit or restricted. A project has no mode. */}
+          {!isProject && (
           <section>
             <h3 className="mb-2 text-caption font-strong text-text-primary">
               {t('access.generalAccess')}
@@ -163,28 +206,88 @@ export function ShareDialog({
               ))}
             </div>
           </section>
+          )}
 
-          {/* Add a person. */}
+          {/* Project: filing a row under one also makes it restricted. */}
+          {!isProject && (
+            <section>
+              <h3 className="mb-2 flex items-center gap-1.5 text-caption font-strong text-text-primary">
+                <FolderOpen className="h-4 w-4 text-text-secondary" aria-hidden />
+                {t('access.project')}
+              </h3>
+              <Select
+                aria-label={t('access.project')}
+                value={data.project?.id ?? ''}
+                // Filing is an administrator's decision (the server refuses
+                // anyone else): it hands the row to the project's grants.
+                disabled={!canFile || setProject.isPending || projects.isLoading}
+                onChange={(event) => setProject.mutate(event.target.value || null)}
+                data-testid="share-project"
+              >
+                <option value="">{t('access.noProject')}</option>
+                {/* Keep the current project listed even if the list lacks it. */}
+                {data.project && !(projects.data ?? []).some((p) => p.id === data.project?.id) && (
+                  <option value={data.project.id}>{data.project.name}</option>
+                )}
+                {(projects.data ?? []).map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </Select>
+              <p className="mt-1 text-tiny text-text-tertiary">{t('access.projectHint')}</p>
+            </section>
+          )}
+
+          {/* Add a person or a team. */}
           <section>
-            <h3 className="mb-2 text-caption font-strong text-text-primary">{t('access.addPerson')}</h3>
+            <h3 className="mb-2 text-caption font-strong text-text-primary">
+              {t('access.addPersonOrTeam')}
+            </h3>
             {!restricted && (
               <p className="mb-2 text-tiny text-text-tertiary">{t('access.inheritNote')}</p>
             )}
             <div className="space-y-3 rounded-lg border border-[rgb(var(--border-strong))] p-3">
-              <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_11rem]">
+              <div className="grid gap-2 sm:grid-cols-[8rem_minmax(0,1fr)_11rem]">
                 <Select
-                  aria-label={t('access.person')}
-                  value={adding}
-                  onChange={(event) => setAdding(event.target.value)}
-                  data-testid="share-person"
+                  aria-label={t('access.principalType')}
+                  value={principal}
+                  onChange={(event) => {
+                    setPrincipal(event.target.value === 'team' ? 'team' : 'user');
+                    setAdding('');
+                  }}
+                  data-testid="share-principal-type"
                 >
-                  <option value="">{t('access.choosePerson')}</option>
-                  {pickable.map((c) => (
-                    <option key={c.user_id} value={c.user_id}>
-                      {c.full_name} — {c.email}
-                    </option>
-                  ))}
+                  <option value="user">{t('access.principal.user')}</option>
+                  <option value="team">{t('access.principal.team')}</option>
                 </Select>
+                {principal === 'user' ? (
+                  <Select
+                    aria-label={t('access.person')}
+                    value={adding}
+                    onChange={(event) => setAdding(event.target.value)}
+                    data-testid="share-person"
+                  >
+                    <option value="">{t('access.choosePerson')}</option>
+                    {pickable.map((c) => (
+                      <option key={c.user_id} value={c.user_id}>
+                        {c.full_name} — {c.email}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <Select
+                    aria-label={t('access.team')}
+                    value={adding}
+                    onChange={(event) => setAdding(event.target.value)}
+                    data-testid="share-team"
+                  >
+                    <option value="">{t('access.chooseTeam')}</option>
+                    {pickableTeams.map((team) => (
+                      <option key={team.id} value={team.id}>
+                        {team.name} ({t('access.memberCount', { count: team.members.length })})
+                      </option>
+                    ))}
+                  </Select>
+                )}
                 <Input
                   type="date"
                   aria-label={t('access.expires')}
@@ -228,12 +331,17 @@ export function ShareDialog({
                   size="sm"
                   variant="primary"
                   disabled={!adding || newActions.length === 0}
-                  loading={putGrant.isPending}
+                  loading={putGrant.isPending || putTeamGrant.isPending}
                   data-testid="share-add"
-                  onClick={() => putGrant.mutate(
-                    { userId: adding, actions: newActions, expiresAt: toIso(newExpiry) },
-                    { onSuccess: () => { setAdding(''); setNewActions(['view']); setNewExpiry(''); } },
-                  )}
+                  onClick={() => (principal === 'team'
+                    ? putTeamGrant.mutate(
+                      { teamId: adding, actions: newActions, expiresAt: toIso(newExpiry) },
+                      { onSuccess: resetAdd },
+                    )
+                    : putGrant.mutate(
+                      { userId: adding, actions: newActions, expiresAt: toIso(newExpiry) },
+                      { onSuccess: resetAdd },
+                    ))}
                 >
                   {t('access.grant')}
                 </Button>
@@ -244,7 +352,7 @@ export function ShareDialog({
           {/* Who has access now. */}
           <section>
             <h3 className="mb-2 text-caption font-strong text-text-primary">
-              {t('access.people', { count: data.grants.length })}
+              {t('access.peopleAndTeams', { count: data.grants.length })}
             </h3>
             {data.grants.length === 0 ? (
               <p className="rounded-lg border border-dashed border-[rgb(var(--border-strong))] p-4 text-center text-caption text-text-tertiary">
@@ -256,12 +364,16 @@ export function ShareDialog({
                   <GrantRow
                     key={grant.id}
                     grant={grant}
+                    team={grant.team_id ? teamsById.get(grant.team_id) : undefined}
                     grantable={grantable}
                     mine={mine}
-                    busy={putGrant.isPending || revoke.isPending}
-                    onSave={(actions, expiresAt) => putGrant.mutate({
-                      userId: grant.user_id, actions, expiresAt })}
-                    onRevoke={() => revoke.mutate(grant.user_id)}
+                    busy={busy}
+                    onSave={(actions, expiresAt) => (grant.principal_type === 'team'
+                      ? putTeamGrant.mutate({ teamId: grant.principal_id, actions, expiresAt })
+                      : putGrant.mutate({ userId: grant.principal_id, actions, expiresAt }))}
+                    onRevoke={() => (grant.principal_type === 'team'
+                      ? revokeTeam.mutate(grant.principal_id)
+                      : revoke.mutate(grant.principal_id))}
                     label={actionLabel}
                     t={t}
                   />
@@ -322,9 +434,10 @@ function ActionChecks({
 }
 
 function GrantRow({
-  grant, grantable, mine, busy, onSave, onRevoke, label, t,
+  grant, team, grantable, mine, busy, onSave, onRevoke, label, t,
 }: {
   grant: ResourceGrantEntry;
+  team?: Team;
   grantable: readonly string[];
   mine: Set<string>;
   busy: boolean;
@@ -333,6 +446,7 @@ function GrantRow({
   label: (action: string) => string;
   t: (key: string, vars?: Record<string, string | number>) => string;
 }) {
+  const isTeam = grant.principal_type === 'team';
   const [editing, setEditing] = React.useState(false);
   const [actions, setActions] = React.useState(grant.actions);
   const [expiry, setExpiry] = React.useState(grant.expires_at ? grant.expires_at.slice(0, 10) : '');
@@ -342,13 +456,22 @@ function GrantRow({
   }, [grant.actions, grant.expires_at]);
 
   return (
-    <li className="p-3" data-testid={`grant-${grant.email}`}>
+    <li className="p-3"
+        data-testid={isTeam ? `grant-team-${grant.full_name}` : `grant-${grant.email}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="truncate text-caption font-strong text-text-primary">
+          <p className="flex items-center gap-1.5 truncate text-caption font-strong text-text-primary">
+            {isTeam && (
+              <UsersRound className="h-3.5 w-3.5 flex-shrink-0 text-text-secondary" aria-hidden />
+            )}
             {grant.full_name ?? grant.email}
+            {isTeam && <Badge variant="subtle" size="xs">{t('access.principal.team')}</Badge>}
           </p>
-          <p className="truncate text-tiny text-text-tertiary">{grant.email}</p>
+          <p className="truncate text-tiny text-text-tertiary">
+            {isTeam
+              ? (team ? t('access.memberCount', { count: team.members.length }) : null)
+              : grant.email}
+          </p>
           <div className="mt-1.5 flex flex-wrap items-center gap-1">
             {grant.expired ? (
               <Badge variant="danger" size="xs">{t('access.expired')}</Badge>

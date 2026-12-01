@@ -27,6 +27,8 @@ export default function WorkspaceSettingsPage() {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const editable = can('settings', 'edit');
+  // A separate gate: who sees new rows is a members decision, not a settings one.
+  const accessEditable = can('members', 'edit');
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: qk.settings(workspaceId),
@@ -54,6 +56,15 @@ export default function WorkspaceSettingsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['workspace', workspaceId] });
       queryClient.invalidateQueries({ queryKey: qk.me() });
+      toastSuccess(t('settings.saved'));
+    },
+    onError: (caught) => toastError(caught),
+  });
+
+  const restrictNew = useMutation({
+    mutationFn: (value: boolean) => workspaceApi.updateSettings({ restrict_new_resources: value }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['workspace', workspaceId] });
       toastSuccess(t('settings.saved'));
     },
     onError: (caught) => toastError(caught),
@@ -117,6 +128,17 @@ export default function WorkspaceSettingsPage() {
                 description={t('settings.autoAcceptHint')}
               />
             </div>
+          </Card>
+
+          <Card title={t('settings.accessDefaults')}>
+            <Toggle
+              checked={restrictNew.isPending
+                ? Boolean(restrictNew.variables) : Boolean(data?.restrict_new_resources)}
+              disabled={!accessEditable || restrictNew.isPending}
+              onChange={(value) => restrictNew.mutate(value)}
+              label={t('settings.restrictNew')}
+              description={t('settings.restrictNewHint')}
+            />
           </Card>
 
           <Card title={t('settings.limits')} description={t('settings.limitsHint')}>
