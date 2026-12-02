@@ -261,6 +261,106 @@ class Incremental:
 
 
 @dataclass(frozen=True)
+class FieldDoc:
+    """The connector's own definition of what a field holds -- the data
+    dictionary's default layer.
+
+    Bilingual like every other authored string here: `description` is English,
+    which an Airbyte spec would carry and the UI falls back to, and
+    `description_vi` the Vietnamese beside it. Written into the field's
+    JSON-schema property, so it reaches the schema view through discover and a
+    workspace's own override sits on top of it.
+    """
+
+    description: str = ""
+    description_vi: str = ""
+
+
+#: Base-wide field conventions, defined once and applied to every stream as the
+#: dictionary's base layer. Base reuses the same names for the same thing across
+#: all its applications -- `id`, `since` (created), `last_update` (modified),
+#: `creator_id`, `hid` -- so defining them per stream would be ~90 copies of the
+#: same sentence. A stream that means something more specific by a name overrides
+#: it through its own `field_docs` (which win, see `_schema`), and a workspace's
+#: USER override wins over both. Kept deliberately to names whose meaning is the
+#: same in every application; anything app-specific belongs on the stream.
+COMMON_FIELD_DOCS: dict[str, FieldDoc] = {
+    "id": FieldDoc(
+        description="The record's unique identifier in Base.",
+        description_vi="Định danh duy nhất của bản ghi trong Base."),
+    "hid": FieldDoc(
+        description="The human-readable code shown for this record in the Base interface.",
+        description_vi="Mã dạng người đọc được, hiển thị cho bản ghi này trên giao diện Base."),
+    "name": FieldDoc(
+        description="The record's display name.",
+        description_vi="Tên hiển thị của bản ghi."),
+    "since": FieldDoc(
+        description="When the record was created, as a Unix timestamp in seconds.",
+        description_vi="Thời điểm bản ghi được tạo, dạng Unix timestamp tính bằng giây."),
+    "last_update": FieldDoc(
+        description="When the record was last changed, as a Unix timestamp in seconds.",
+        description_vi="Thời điểm bản ghi được cập nhật lần cuối, dạng Unix timestamp tính bằng giây."),
+    "creator_id": FieldDoc(
+        description="The id of the user who created the record.",
+        description_vi="Id của người dùng đã tạo bản ghi."),
+    "creator_username": FieldDoc(
+        description="The username of the user who created the record.",
+        description_vi="Tên đăng nhập của người dùng đã tạo bản ghi."),
+    "user_id": FieldDoc(
+        description="The id of the Base user account this record refers to.",
+        description_vi="Id tài khoản người dùng Base mà bản ghi này tham chiếu tới."),
+    "username": FieldDoc(
+        description="The login name of the related Base user.",
+        description_vi="Tên đăng nhập của người dùng Base liên quan."),
+    "status": FieldDoc(
+        description="The record's current state within its application.",
+        description_vi="Trạng thái hiện tại của bản ghi trong ứng dụng của nó."),
+    "content": FieldDoc(
+        description="The record's main text body.",
+        description_vi="Nội dung văn bản chính của bản ghi."),
+    "code": FieldDoc(
+        description="A short reference code for the record.",
+        description_vi="Mã tham chiếu ngắn của bản ghi."),
+    "color": FieldDoc(
+        description="The display colour used for the record in the interface.",
+        description_vi="Màu hiển thị dùng cho bản ghi trên giao diện."),
+    "email": FieldDoc(
+        description="An email address.",
+        description_vi="Địa chỉ email."),
+    "phone": FieldDoc(
+        description="A phone number.",
+        description_vi="Số điện thoại."),
+    "address": FieldDoc(
+        description="A postal address.",
+        description_vi="Địa chỉ liên hệ."),
+    "link": FieldDoc(
+        description="The URL that opens this record in Base.",
+        description_vi="Đường dẫn URL mở bản ghi này trong Base."),
+    "token": FieldDoc(
+        description="An opaque internal token for the record.",
+        description_vi="Token nội bộ dạng mờ của bản ghi."),
+    "system_id": FieldDoc(
+        description="An internal system identifier for the record.",
+        description_vi="Định danh hệ thống nội bộ của bản ghi."),
+    "metatype": FieldDoc(
+        description="The record's subtype within its application.",
+        description_vi="Phân loại con của bản ghi trong ứng dụng của nó."),
+    "owner_id": FieldDoc(
+        description="The id of the user responsible for the record.",
+        description_vi="Id của người dùng phụ trách bản ghi."),
+    "followers": FieldDoc(
+        description="Ids of the users following this record.",
+        description_vi="Danh sách id người dùng đang theo dõi bản ghi này."),
+    "files": FieldDoc(
+        description="Files attached to the record.",
+        description_vi="Các tệp đính kèm của bản ghi."),
+    "form": FieldDoc(
+        description="Values of the custom fields defined on this record's form.",
+        description_vi="Giá trị các trường tùy biến được định nghĩa trên biểu mẫu của bản ghi này."),
+}
+
+
+@dataclass(frozen=True)
 class Stream:
     """One collection of records, and how to get all of them exactly once."""
 
@@ -311,6 +411,11 @@ class Stream:
     #: Field types worth pinning. Everything else is left open, because Base
     #: adds fields without warning and a closed schema would drop them.
     fields: dict[str, str] = field(default_factory=dict)
+    #: The connector's own definition of what a field holds -- the data
+    #: dictionary's default layer, keyed by the dotted path `field_tree` emits
+    #: (`form.code` -- object and array children alike, no `[]`). Left empty, a
+    #: field simply has no default. See `FieldDoc`.
+    field_docs: dict[str, FieldDoc] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         # A substream *may* be incremental: Airbyte keeps cursor state per
@@ -743,7 +848,47 @@ def _schema(connector: BaseConnector, stream: Stream) -> JsonSchema:
         )
     for name, kind in stream.fields.items():
         properties.setdefault(name, {"type": ["null", kind]})
+    # The dictionary's base layer, cheapest first: Base-wide field conventions,
+    # then the stream's own definitions on top (they win), then -- later, at the
+    # resolution layer -- a workspace's USER override on top of both. A schema
+    # that already carries its own `description` keeps it.
+    for name, prop in properties.items():
+        common = COMMON_FIELD_DOCS.get(name)
+        if common is not None and isinstance(prop, dict) and "description" not in prop:
+            prop["description"] = common.description
+            prop["description_vi"] = common.description_vi
+    for path, doc in stream.field_docs.items():
+        _annotate(properties, path, doc.description, doc.description_vi)
     return schema
+
+
+def _annotate(properties: dict[str, Any], path: str, english: str, vietnamese: str) -> None:
+    """Attach a connector-authored definition to the field `field_tree` emits.
+
+    The path is the dotted route `field_tree` reports, where a field nested in
+    an object *or* in an array's items is `parent.child` (no `[]`). So the walk
+    descends through `properties`, stepping into an array's `items.properties`
+    the same way the tree does, and a leaf missing from a declared schema is
+    created so a default can be pinned without first typing the field.
+    """
+    node = properties
+    segments = path.split(".")
+    for seg in segments[:-1]:
+        prop = node.get(seg)
+        if not isinstance(prop, dict):
+            return
+        nested = prop.get("properties")
+        if nested is None and prop.get("type") == "array":
+            items = prop.get("items")
+            nested = items.get("properties") if isinstance(items, dict) else None
+        if not isinstance(nested, dict):
+            return
+        node = nested
+    leaf = node.setdefault(segments[-1], {})
+    if not isinstance(leaf, dict):
+        return
+    leaf["description"] = english
+    leaf["description_vi"] = vietnamese
 
 
 def _stream_manifest(connector: BaseConnector, stream: Stream) -> dict[str, Any]:

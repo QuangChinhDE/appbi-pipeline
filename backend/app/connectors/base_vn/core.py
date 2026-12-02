@@ -8,7 +8,7 @@ measurement here, not an assumption from the old YAML.
 
 from __future__ import annotations
 
-from ._shared import BaseConnector, Incremental, Parent, Scope, Stream
+from ._shared import BaseConnector, FieldDoc, Incremental, Parent, Scope, Stream
 
 # ── Account ──────────────────────────────────────────────────────────────────
 # Two endpoints, and the probe confirmed there are only two: `user/get`,
@@ -27,6 +27,47 @@ ACCOUNT = BaseConnector(
             primary_key=("id",), paginate=False,
             fields={"username": "string", "email": "string", "name": "string"},
             note="Every user in the account.",
+            field_docs={
+                "id": FieldDoc(
+                    description="The user's unique identifier in Base.",
+                    description_vi="Định danh duy nhất của người dùng trong Base."),
+                "username": FieldDoc(
+                    description="The login name the person signs in with.",
+                    description_vi="Tên đăng nhập người dùng dùng để vào hệ thống."),
+                "email": FieldDoc(
+                    description="The user's email address.",
+                    description_vi="Địa chỉ email của người dùng."),
+                "name": FieldDoc(
+                    description="The person's display name.",
+                    description_vi="Tên hiển thị của người dùng."),
+                "first_name": FieldDoc(
+                    description="The person's given name.",
+                    description_vi="Tên của người dùng."),
+                "last_name": FieldDoc(
+                    description="The person's family name.",
+                    description_vi="Họ của người dùng."),
+                "title": FieldDoc(
+                    description="The person's job title.",
+                    description_vi="Chức danh công việc của người dùng."),
+                "role": FieldDoc(
+                    description="The user's role in the account.",
+                    description_vi="Vai trò của người dùng trong tài khoản."),
+                "lang": FieldDoc(
+                    description="The user's interface language.",
+                    description_vi="Ngôn ngữ giao diện của người dùng."),
+                "timezone": FieldDoc(
+                    description="The user's timezone offset.",
+                    description_vi="Độ lệch múi giờ của người dùng."),
+                "manager": FieldDoc(
+                    description="The user's manager(s).",
+                    description_vi="Quản lý của người dùng."),
+                "direct_reports": FieldDoc(
+                    description="Users who report directly to this person.",
+                    description_vi="Những người dùng báo cáo trực tiếp cho người này."),
+                "last_time_password_changed": FieldDoc(
+                    description="When the user last changed their password, as a Unix timestamp.",
+                    description_vi="Thời điểm người dùng đổi mật khẩu lần cuối, dạng Unix timestamp."),
+            },
         ),
         Stream(
             name="group", path="units", collection=("units",),
@@ -34,6 +75,32 @@ ACCOUNT = BaseConnector(
             fields={"name": "string"},
             note="Organisational units. Base calls them units; the product "
                  "has always surfaced them as groups.",
+            field_docs={
+                "id": FieldDoc(
+                    description="The unit's unique identifier in Base.",
+                    description_vi="Định danh duy nhất của đơn vị trong Base."),
+                "name": FieldDoc(
+                    description="The organisational unit's name.",
+                    description_vi="Tên của đơn vị tổ chức."),
+                "about": FieldDoc(
+                    description="A description of the organisational unit.",
+                    description_vi="Mô tả về đơn vị tổ chức."),
+                "parent_id": FieldDoc(
+                    description="Id of the parent unit in the org hierarchy.",
+                    description_vi="Id đơn vị cha trong cây tổ chức."),
+                "path": FieldDoc(
+                    description="The unit's path in the org hierarchy.",
+                    description_vi="Đường dẫn của đơn vị trong cây tổ chức."),
+                "num_people": FieldDoc(
+                    description="Number of people in the unit.",
+                    description_vi="Số người trong đơn vị."),
+                "leader": FieldDoc(
+                    description="The unit's leader.",
+                    description_vi="Người lãnh đạo của đơn vị."),
+                "official": FieldDoc(
+                    description="Whether the unit is an official organisational unit.",
+                    description_vi="Đơn vị có phải là đơn vị tổ chức chính thức hay không."),
+            },
         ),
     ),
 )

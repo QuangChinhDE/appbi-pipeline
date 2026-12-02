@@ -19,14 +19,15 @@ from app.models.enums import PipelineHealth, TriggerType
 from app.models.integration import Destination, SchemaSnapshot, Source
 from app.models.run import PipelineRun
 from app.schemas.common import PageInfo, Paginated
+from app.schemas.dictionary import DictionaryEdit
 from app.schemas.domain import (
     PipelineCreate, PipelineDetail, PipelineUpdate, PipelineView, RunView, SchemaApproveRequest,
     ConnectionStateUpdate, ConnectionStateView, SchemaDiffView, SchemaSnapshotView, ScheduleConfig,
     StreamSyncState,
 )
 from app.services import (
-    actors as actor_service, pipelines as pipeline_service, runs as run_service, scheduling,
-    schema_service,
+    actors as actor_service, dictionary as dictionary_service, pipelines as pipeline_service,
+    runs as run_service, scheduling, schema_service,
 )
 
 router = APIRouter(prefix="/pipelines", tags=["pipelines"])
@@ -276,6 +277,22 @@ async def schema_approve(
     return await _detail(session, ctx, pipeline)
 
 
+@router.put("/{pipeline_id}/dictionary", response_model=PipelineDetail)
+async def edit_dictionary(
+    pipeline_id: uuid.UUID, payload: DictionaryEdit, session: SessionDep, ctx: CtxDep,
+) -> PipelineDetail:
+    """Set one field's definition, in one locale. Only the meaning is editable;
+    the path and type are the schema's, and the override is the source's."""
+    ctx.require(Module.PIPELINES, Action.EDIT)
+    pipeline = await pipeline_service.get(session, ctx, pipeline_id)
+    await dictionary_service.set_description(
+        session, ctx, pipeline, payload.stream, payload.path,
+        payload.locale, payload.description)
+    await session.commit()
+    await session.refresh(pipeline)
+    return await _detail(session, ctx, pipeline)
+
+
 @router.post("/{pipeline_id}/runs", response_model=RunView, status_code=202)
 async def trigger_run(
     pipeline_id: uuid.UUID,
@@ -367,12 +384,17 @@ async def _detail(session, ctx, pipeline) -> PipelineDetail:
                 if pipeline.active_schema_snapshot_id else None)
     latest = await schema_service.latest_snapshot(session, pipeline.source_id)
     pending = bool(latest and snapshot and latest.id != snapshot.id)
-    return pipeline_detail(
+    detail = pipeline_detail(
         base, pipeline, metrics=metrics, recent=recent,
         snapshot_at=snapshot.discovered_at if snapshot else None,
         schema_change_pending=pending,
         stream_sync=await _stream_sync(session, pipeline.id),
     )
+    # The data dictionary: overlay the source's own field definitions onto the
+    # connector defaults the field tree already carries. One query, off the sync
+    # path -- a fault here costs the meaning cell, not the detail.
+    await dictionary_service.apply_overrides(session, pipeline.source_id, detail.streams)
+    return detail
 
 
 async def _stream_sync(session, pipeline_id) -> dict:

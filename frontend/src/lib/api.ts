@@ -563,6 +563,12 @@ export const pipelineApi = {
   remove: (id: string) => del<void>(`/pipelines/${id}`),
   rediscover: (id: string) => post<SchemaSnapshot>(`/pipelines/${id}/rediscover`),
   schemaDiff: (id: string) => get<SchemaDiff>(`/pipelines/${id}/schema-diff`),
+  // The data dictionary: set one field's meaning, in one locale. Empty text
+  // reverts to the connector default. The override is the source's, not the
+  // pipeline's, so every pipeline on that source sees it.
+  setDefinition: (id: string, body: {
+    stream: string; path: string; locale: 'en' | 'vi'; description: string;
+  }) => put<PipelineDetail>(`/pipelines/${id}/dictionary`, body),
   // Lazy on purpose: the answer comes from the engine, and the settings page
   // has to render whether or not the engine is reachable.
   state: (id: string) => get<ConnectionStateView>(`/pipelines/${id}/state`),

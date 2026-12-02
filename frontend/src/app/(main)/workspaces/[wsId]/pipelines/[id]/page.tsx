@@ -128,6 +128,13 @@ export default function PipelineDetailPage() {
     onError: (caught) => toastError(caught),
   });
 
+  const setDefinition = useMutation({
+    mutationFn: (body: { stream: string; path: string; locale: 'en' | 'vi'; description: string }) =>
+      pipelineApi.setDefinition(pipelineId, body),
+    onSuccess: () => invalidate(),
+    onError: (caught) => toastError(caught),
+  });
+
   const approveSchema = useMutation({
     mutationFn: (snapshotId: string) => pipelineApi.approveSchema(pipelineId, snapshotId),
     onSuccess: () => { invalidate(); toastSuccess(t('pipelines.schemaApproved')); },
@@ -320,8 +327,16 @@ export default function PipelineDetailPage() {
         stream={openStream}
         open={openStream !== null}
         saving={saveStreams.isPending || !canEdit}
+        canEdit={canEdit}
+        savingDefinition={setDefinition.isPending}
         onClose={() => setQuery({ stream: null }, { replace: true })}
         onChange={(patch) => { if (openStream) patchOneStream(openStream, patch); }}
+        onEditDefinition={(path, locale, description) => {
+          if (openStream) {
+            return setDefinition.mutateAsync({ stream: openStream.name, path, locale, description });
+          }
+          return Promise.resolve();
+        }}
       />
 
       {held.has('MANAGE_ACCESS') && (

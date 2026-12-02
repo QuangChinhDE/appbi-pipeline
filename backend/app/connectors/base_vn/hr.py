@@ -6,18 +6,20 @@ host. Hiring is smaller but almost entirely parent/child.
 
 from __future__ import annotations
 
-from ._shared import BaseConnector, Incremental, Parent, Stream
+from ._shared import BaseConnector, FieldDoc, Incremental, Parent, Stream
 
 
 def _hrm(name: str, path: str, collection: str, *, incremental: bool = True,
          paginate: bool = True, fields: dict[str, str] | None = None,
+         field_docs: dict[str, FieldDoc] | None = None,
          note: str = "") -> Stream:
     """Every HRM stream has the same shape, so say it once."""
     return Stream(
         name=name, path=path, collection=(collection,),
         primary_key=("id",),
         incremental=Incremental() if incremental else None,
-        paginate=paginate, fields=fields or {}, note=note,
+        paginate=paginate, fields=fields or {}, field_docs=field_docs or {},
+        note=note,
     )
 
 
@@ -54,6 +56,80 @@ HRM = BaseConnector(
         _hrm("employee", "employee/list", "employees",
              fields={"name": "string", "email": "string", "username": "string",
                      "office_id": "string", "team_id": "string"},
+             field_docs={
+                 "first_name": FieldDoc(
+                     description="The employee's given name.",
+                     description_vi="Tên của nhân viên."),
+                 "last_name": FieldDoc(
+                     description="The employee's family name.",
+                     description_vi="Họ của nhân viên."),
+                 "title": FieldDoc(
+                     description="The employee's job title.",
+                     description_vi="Chức danh công việc của nhân viên."),
+                 "gender": FieldDoc(
+                     description="The employee's gender.",
+                     description_vi="Giới tính của nhân viên."),
+                 "dob_day": FieldDoc(
+                     description="Day of the month of the employee's date of birth.",
+                     description_vi="Ngày trong tháng của ngày sinh nhân viên."),
+                 "dob_month": FieldDoc(
+                     description="Month of the employee's date of birth.",
+                     description_vi="Tháng sinh của nhân viên."),
+                 "dob_year": FieldDoc(
+                     description="Year of the employee's date of birth.",
+                     description_vi="Năm sinh của nhân viên."),
+                 "office_id": FieldDoc(
+                     description="Id of the office the employee belongs to.",
+                     description_vi="Id văn phòng mà nhân viên thuộc về."),
+                 "team_id": FieldDoc(
+                     description="Id of the team the employee belongs to.",
+                     description_vi="Id nhóm/phòng ban mà nhân viên thuộc về."),
+                 "area_id": FieldDoc(
+                     description="Id of the work area the employee belongs to.",
+                     description_vi="Id khu vực làm việc mà nhân viên thuộc về."),
+                 "position_id": FieldDoc(
+                     description="Id of the employee's position.",
+                     description_vi="Id vị trí/chức vụ của nhân viên."),
+                 "employee_type_id": FieldDoc(
+                     description="Id of the employee's employment type.",
+                     description_vi="Id loại hình lao động của nhân viên."),
+                 "start_date": FieldDoc(
+                     description="The date the employee started.",
+                     description_vi="Ngày nhân viên bắt đầu làm việc."),
+                 "official_start_date": FieldDoc(
+                     description="The date the employee became official (ended probation).",
+                     description_vi="Ngày nhân viên trở thành chính thức (hết thử việc)."),
+                 "terminated_date": FieldDoc(
+                     description="The date the employee was terminated, if any.",
+                     description_vi="Ngày nhân viên nghỉ việc, nếu có."),
+                 "is_terminated": FieldDoc(
+                     description="Whether the employee has been terminated.",
+                     description_vi="Nhân viên đã nghỉ việc hay chưa."),
+                 "is_primary": FieldDoc(
+                     description="Whether this is the employee's primary record.",
+                     description_vi="Đây có phải là bản ghi chính của nhân viên hay không."),
+                 "basic_salary": FieldDoc(
+                     description="The employee's basic salary.",
+                     description_vi="Lương cơ bản của nhân viên."),
+                 "salary": FieldDoc(
+                     description="The employee's salary.",
+                     description_vi="Lương của nhân viên."),
+                 "tax_id": FieldDoc(
+                     description="Id of the employee's tax record.",
+                     description_vi="Id bản ghi thuế của nhân viên."),
+                 "insurance_id": FieldDoc(
+                     description="Id of the employee's insurance record.",
+                     description_vi="Id bản ghi bảo hiểm của nhân viên."),
+                 "payroll_policy_id": FieldDoc(
+                     description="Id of the payroll policy applied to the employee.",
+                     description_vi="Id chính sách tính lương áp dụng cho nhân viên."),
+                 "timesheet_id": FieldDoc(
+                     description="Id of the employee's timesheet configuration.",
+                     description_vi="Id cấu hình bảng chấm công của nhân viên."),
+                 "bank": FieldDoc(
+                     description="The employee's bank account details.",
+                     description_vi="Thông tin tài khoản ngân hàng của nhân viên."),
+             },
              note="The fact table of the whole application. Was unpaginated, "
                   "so any account past Base's default page size lost people."),
         _hrm("office", "office/list", "offices", fields={"name": "string"}),

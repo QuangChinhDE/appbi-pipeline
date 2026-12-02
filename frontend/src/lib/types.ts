@@ -350,8 +350,26 @@ export interface PipelineStreamView {
    * and `depth` the indent level -- computed server-side, because a field
    * legitimately named `a.b` would otherwise be drawn as if it were nested.
    */
-  fields: { name: string; type: string; nullable: boolean; path: string; depth: number }[];
+  fields: StreamFieldView[];
   last_sync: StreamSyncState | null;
+}
+
+/** Where a field's shown meaning came from. `null` while nothing defines it. */
+export type DefinitionOrigin = 'USER' | 'CONNECTOR' | null;
+
+export interface StreamFieldView {
+  name: string;
+  type: string;
+  nullable: boolean;
+  path: string;
+  depth: number;
+  /** The data dictionary: the field's meaning, resolved per locale. `description`
+   *  is English, `description_vi` Vietnamese; each resolves on its own, so the
+   *  origin is carried per locale too. */
+  description: string | null;
+  description_vi: string | null;
+  definition_origin: DefinitionOrigin;
+  definition_origin_vi: DefinitionOrigin;
 }
 
 export interface StreamSyncState {

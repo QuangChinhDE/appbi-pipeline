@@ -81,7 +81,7 @@ stream selectable and let a workspace decide whether it wants the cost.
 
 from __future__ import annotations
 
-from ._shared import BaseConnector, ConfigField, Incremental, Parent, Stream
+from ._shared import BaseConnector, ConfigField, FieldDoc, Incremental, Parent, Stream
 
 #: The CRM hosts, primary first.
 #
@@ -200,6 +200,74 @@ CRM = BaseConnector(
                     "contact_id": "string", "value": "number",
                     "stage_id": "string", "status": "string",
                     "last_update": "string"},
+            field_docs={
+                "value": FieldDoc(
+                    description="The monetary value of the deal.",
+                    description_vi="Giá trị tiền của cơ hội bán hàng (deal)."),
+                "currency_id": FieldDoc(
+                    description="Id of the currency the deal's value is in.",
+                    description_vi="Id loại tiền tệ của giá trị deal."),
+                "pipeline_id": FieldDoc(
+                    description="Id of the pipeline the deal belongs to.",
+                    description_vi="Id pipeline mà deal thuộc về."),
+                "stage_id": FieldDoc(
+                    description="Id of the deal's current stage in its pipeline.",
+                    description_vi="Id giai đoạn hiện tại của deal trong pipeline."),
+                "stage_start": FieldDoc(
+                    description="When the deal entered its current stage, as a Unix timestamp.",
+                    description_vi="Thời điểm deal vào giai đoạn hiện tại, dạng Unix timestamp."),
+                "account_id": FieldDoc(
+                    description="Id of the customer account the deal is with.",
+                    description_vi="Id khách hàng (account) của deal."),
+                "account_name": FieldDoc(
+                    description="Name of the customer account the deal is with.",
+                    description_vi="Tên khách hàng (account) của deal."),
+                "contact_id": FieldDoc(
+                    description="Id of the primary contact on the deal.",
+                    description_vi="Id người liên hệ chính của deal."),
+                "contact_name": FieldDoc(
+                    description="Name of the primary contact on the deal.",
+                    description_vi="Tên người liên hệ chính của deal."),
+                "expected_close": FieldDoc(
+                    description="Expected close date of the deal, as a Unix timestamp.",
+                    description_vi="Ngày dự kiến chốt deal, dạng Unix timestamp."),
+                "expected_deadline": FieldDoc(
+                    description="Expected deadline for the deal, as a Unix timestamp.",
+                    description_vi="Hạn chót dự kiến của deal, dạng Unix timestamp."),
+                "closed_at": FieldDoc(
+                    description="When the deal was closed, as a Unix timestamp.",
+                    description_vi="Thời điểm deal được chốt, dạng Unix timestamp."),
+                "prob": FieldDoc(
+                    description="The deal's win probability.",
+                    description_vi="Xác suất thắng của deal."),
+                "failed_reason_id": FieldDoc(
+                    description="Id of the reason the deal was lost, if it was.",
+                    description_vi="Id lý do deal thất bại, nếu có."),
+                "overview": FieldDoc(
+                    description="A short overview of the deal.",
+                    description_vi="Mô tả tổng quan ngắn về deal."),
+                "product_ids": FieldDoc(
+                    description="Ids of the products attached to the deal.",
+                    description_vi="Danh sách id sản phẩm gắn với deal."),
+                "market_id": FieldDoc(
+                    description="Id of the market the deal belongs to.",
+                    description_vi="Id thị trường mà deal thuộc về."),
+                "starred": FieldDoc(
+                    description="Whether the deal is starred.",
+                    description_vi="Deal có được đánh dấu sao hay không."),
+                "num_calls": FieldDoc(
+                    description="Number of calls logged against the deal.",
+                    description_vi="Số cuộc gọi đã ghi nhận cho deal."),
+                "num_mails": FieldDoc(
+                    description="Number of emails logged against the deal.",
+                    description_vi="Số email đã ghi nhận cho deal."),
+                "num_meetings": FieldDoc(
+                    description="Number of meetings logged against the deal.",
+                    description_vi="Số cuộc họp đã ghi nhận cho deal."),
+                "num_notes": FieldDoc(
+                    description="Number of notes logged against the deal.",
+                    description_vi="Số ghi chú đã ghi nhận cho deal."),
+            },
             note="Deals, read per pipeline.",
         ),
         Stream(
@@ -237,6 +305,41 @@ CRM = BaseConnector(
             first_page=1, page_on_first_request=True,
             fields={"name": "string", "service_id": "string",
                     "status": "string", "last_update": "string"},
+            field_docs={
+                "service_id": FieldDoc(
+                    description="Id of the customer service this account belongs to.",
+                    description_vi="Id dịch vụ khách hàng mà account này thuộc về."),
+                "stage_id": FieldDoc(
+                    description="Id of the account's current stage.",
+                    description_vi="Id giai đoạn hiện tại của account."),
+                "value": FieldDoc(
+                    description="The account's value.",
+                    description_vi="Giá trị của account."),
+                "currency_id": FieldDoc(
+                    description="Id of the currency the account's value is in.",
+                    description_vi="Id loại tiền tệ của giá trị account."),
+                "segments": FieldDoc(
+                    description="Ids of the segments the account belongs to.",
+                    description_vi="Danh sách id phân khúc mà account thuộc về."),
+                "market_id": FieldDoc(
+                    description="Id of the market the account belongs to.",
+                    description_vi="Id thị trường mà account thuộc về."),
+                "labels": FieldDoc(
+                    description="Labels applied to the account.",
+                    description_vi="Các nhãn gắn cho account."),
+                "num_calls": FieldDoc(
+                    description="Number of calls logged against the account.",
+                    description_vi="Số cuộc gọi đã ghi nhận cho account."),
+                "num_mails": FieldDoc(
+                    description="Number of emails logged against the account.",
+                    description_vi="Số email đã ghi nhận cho account."),
+                "num_meetings": FieldDoc(
+                    description="Number of meetings logged against the account.",
+                    description_vi="Số cuộc họp đã ghi nhận cho account."),
+                "num_notes": FieldDoc(
+                    description="Number of notes logged against the account.",
+                    description_vi="Số ghi chú đã ghi nhận cho account."),
+            },
             note="Customers, read per service. service_id is required, "
                  "whatever the documentation says.",
         ),
@@ -257,6 +360,56 @@ CRM = BaseConnector(
             first_page=1, page_on_first_request=True,
             fields={"name": "string", "service_id": "string",
                     "last_update": "string"},
+            field_docs={
+                "first_name": FieldDoc(
+                    description="The contact's given name.",
+                    description_vi="Tên của người liên hệ."),
+                "last_name": FieldDoc(
+                    description="The contact's family name.",
+                    description_vi="Họ của người liên hệ."),
+                "prefix": FieldDoc(
+                    description="The contact's name prefix (title of address).",
+                    description_vi="Tiền tố tên/xưng hô của người liên hệ."),
+                "title": FieldDoc(
+                    description="The contact's job title.",
+                    description_vi="Chức danh công việc của người liên hệ."),
+                "service_id": FieldDoc(
+                    description="Id of the contact service this contact belongs to.",
+                    description_vi="Id dịch vụ liên hệ mà người này thuộc về."),
+                "account_id": FieldDoc(
+                    description="Id of the customer account the contact belongs to.",
+                    description_vi="Id khách hàng (account) mà người liên hệ thuộc về."),
+                "account_name": FieldDoc(
+                    description="Name of the customer account the contact belongs to.",
+                    description_vi="Tên khách hàng (account) mà người liên hệ thuộc về."),
+                "stage_id": FieldDoc(
+                    description="Id of the contact's current stage.",
+                    description_vi="Id giai đoạn hiện tại của người liên hệ."),
+                "segments": FieldDoc(
+                    description="Ids of the segments the contact belongs to.",
+                    description_vi="Danh sách id phân khúc mà người liên hệ thuộc về."),
+                "emails": FieldDoc(
+                    description="All email addresses recorded for the contact.",
+                    description_vi="Tất cả địa chỉ email đã ghi nhận của người liên hệ."),
+                "phones": FieldDoc(
+                    description="All phone numbers recorded for the contact.",
+                    description_vi="Tất cả số điện thoại đã ghi nhận của người liên hệ."),
+                "labels": FieldDoc(
+                    description="Labels applied to the contact.",
+                    description_vi="Các nhãn gắn cho người liên hệ."),
+                "num_calls": FieldDoc(
+                    description="Number of calls logged against the contact.",
+                    description_vi="Số cuộc gọi đã ghi nhận cho người liên hệ."),
+                "num_mails": FieldDoc(
+                    description="Number of emails logged against the contact.",
+                    description_vi="Số email đã ghi nhận cho người liên hệ."),
+                "num_meetings": FieldDoc(
+                    description="Number of meetings logged against the contact.",
+                    description_vi="Số cuộc họp đã ghi nhận cho người liên hệ."),
+                "num_notes": FieldDoc(
+                    description="Number of notes logged against the contact.",
+                    description_vi="Số ghi chú đã ghi nhận cho người liên hệ."),
+            },
             note="Contacts, read per service.",
         ),
         Stream(

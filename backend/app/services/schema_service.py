@@ -119,7 +119,14 @@ def _field_row(name: str, prop: dict[str, Any]) -> dict[str, Any]:
         nullable = False
     if prop.get("format"):
         type_name = f"{type_name} ({prop['format']})"
-    return {"name": name, "type": type_name, "nullable": nullable}
+    return {
+        "name": name, "type": type_name, "nullable": nullable,
+        # What the connector itself says the field means, when it says anything.
+        # The data dictionary's CONNECTOR layer: authored at the `Stream` layer
+        # and carried here through the stream's JSON schema. `None` when unset.
+        "description": prop.get("description") or None,
+        "description_vi": prop.get("description_vi") or None,
+    }
 
 
 def field_types(json_schema: dict[str, Any]) -> dict[str, str]:

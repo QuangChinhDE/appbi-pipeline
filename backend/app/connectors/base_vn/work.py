@@ -8,7 +8,7 @@ all.
 
 from __future__ import annotations
 
-from ._shared import BaseConnector, Incremental, Parent, Scope, Stream
+from ._shared import BaseConnector, FieldDoc, Incremental, Parent, Scope, Stream
 
 # ── WeWork ───────────────────────────────────────────────────────────────────
 #
@@ -51,6 +51,32 @@ WEWORK = BaseConnector(
             name="project", path="project/list", collection=("projects",),
             page_size_field="items_per_page",
             fields={"name": "string"},
+            field_docs={
+                "dept_id": FieldDoc(
+                    description="Id of the department the project belongs to.",
+                    description_vi="Id phòng ban mà dự án thuộc về."),
+                "category": FieldDoc(
+                    description="The project's category.",
+                    description_vi="Phân loại của dự án."),
+                "percent_completion": FieldDoc(
+                    description="The project's completion percentage.",
+                    description_vi="Phần trăm hoàn thành của dự án."),
+                "stage": FieldDoc(
+                    description="The project's current stage.",
+                    description_vi="Giai đoạn hiện tại của dự án."),
+                "privacy": FieldDoc(
+                    description="The project's privacy setting.",
+                    description_vi="Thiết lập riêng tư của dự án."),
+                "task_duration": FieldDoc(
+                    description="Total planned duration of the project's tasks.",
+                    description_vi="Tổng thời lượng dự kiến của các công việc trong dự án."),
+                "tags": FieldDoc(
+                    description="Tags applied to the project.",
+                    description_vi="Các thẻ gắn cho dự án."),
+                "keywords": FieldDoc(
+                    description="Search keywords indexed for the project.",
+                    description_vi="Từ khóa tìm kiếm được lập chỉ mục cho dự án."),
+            },
             note="Every project in the account. Replaces a stream that read "
                  "one hardcoded project id.",
         ),
@@ -75,6 +101,62 @@ WEWORK = BaseConnector(
             incremental=Incremental(field="last_update", param="updated_from", client_side=True),
             fields={"name": "string", "project_id": "string",
                     "status": "string", "assignee_id": "string"},
+            field_docs={
+                "project_id": FieldDoc(
+                    description="Id of the project the task belongs to.",
+                    description_vi="Id dự án mà công việc thuộc về."),
+                "assignee_id": FieldDoc(
+                    description="Id of the user the task is assigned to.",
+                    description_vi="Id người dùng được giao công việc."),
+                "parent_id": FieldDoc(
+                    description="Id of the parent task, when this is a subtask.",
+                    description_vi="Id công việc cha, khi đây là công việc con."),
+                "milestone_id": FieldDoc(
+                    description="Id of the milestone the task is attached to.",
+                    description_vi="Id cột mốc mà công việc gắn vào."),
+                "tasklist_id": FieldDoc(
+                    description="Id of the tasklist the task belongs to.",
+                    description_vi="Id danh sách công việc mà công việc thuộc về."),
+                "deadline": FieldDoc(
+                    description="The task's deadline, as a Unix timestamp.",
+                    description_vi="Hạn chót của công việc, dạng Unix timestamp."),
+                "start_time": FieldDoc(
+                    description="When the task is scheduled to start, as a Unix timestamp.",
+                    description_vi="Thời điểm công việc dự kiến bắt đầu, dạng Unix timestamp."),
+                "completed_time": FieldDoc(
+                    description="When the task was completed, as a Unix timestamp.",
+                    description_vi="Thời điểm công việc được hoàn thành, dạng Unix timestamp."),
+                "complete": FieldDoc(
+                    description="Whether the task is complete.",
+                    description_vi="Công việc đã hoàn thành hay chưa."),
+                "started": FieldDoc(
+                    description="Whether the task has started.",
+                    description_vi="Công việc đã bắt đầu hay chưa."),
+                "important": FieldDoc(
+                    description="Whether the task is flagged important.",
+                    description_vi="Công việc có được đánh dấu quan trọng hay không."),
+                "urgent": FieldDoc(
+                    description="Whether the task is flagged urgent.",
+                    description_vi="Công việc có được đánh dấu khẩn cấp hay không."),
+                "content_short": FieldDoc(
+                    description="A shortened form of the task's content.",
+                    description_vi="Dạng rút gọn của nội dung công việc."),
+                "score": FieldDoc(
+                    description="The task's score.",
+                    description_vi="Điểm số của công việc."),
+                "duration": FieldDoc(
+                    description="The task's planned duration.",
+                    description_vi="Thời lượng dự kiến của công việc."),
+                "logged_duration": FieldDoc(
+                    description="The duration logged against the task.",
+                    description_vi="Thời lượng đã ghi nhận cho công việc."),
+                "tags": FieldDoc(
+                    description="Tags applied to the task.",
+                    description_vi="Các thẻ gắn cho công việc."),
+                "keywords": FieldDoc(
+                    description="Search keywords indexed for the task.",
+                    description_vi="Từ khóa tìm kiếm được lập chỉ mục cho công việc."),
+            },
             note="Tasks across the workspace, keyset-paged. The fact table.",
         ),
         Stream(
@@ -187,6 +269,38 @@ SERVICE = BaseConnector(
                                     client_side=True),
             fields={"name": "string", "service_id": "string",
                     "stage_id": "string", "status": "string"},
+            field_docs={
+                "service_id": FieldDoc(
+                    description="Id of the service desk the ticket was raised against.",
+                    description_vi="Id hàng dịch vụ mà ticket được gửi tới."),
+                "stage_id": FieldDoc(
+                    description="Id of the ticket's current handling stage.",
+                    description_vi="Id giai đoạn xử lý hiện tại của ticket."),
+                "group_id": FieldDoc(
+                    description="Id of the service group handling the ticket.",
+                    description_vi="Id nhóm dịch vụ đang xử lý ticket."),
+                "branch_id": FieldDoc(
+                    description="Id of the branch the ticket belongs to.",
+                    description_vi="Id chi nhánh mà ticket thuộc về."),
+                "parent_id": FieldDoc(
+                    description="Id of the parent ticket, when this is a child.",
+                    description_vi="Id ticket cha, khi đây là ticket con."),
+                "assignees": FieldDoc(
+                    description="Ids of the users the ticket is assigned to.",
+                    description_vi="Danh sách id người dùng được giao xử lý ticket."),
+                "managers": FieldDoc(
+                    description="Ids of the users managing the ticket.",
+                    description_vi="Danh sách id người dùng quản lý ticket."),
+                "deadline": FieldDoc(
+                    description="The ticket's deadline, as a Unix timestamp.",
+                    description_vi="Hạn chót của ticket, dạng Unix timestamp."),
+                "start_ticket_at": FieldDoc(
+                    description="When handling of the ticket started, as a Unix timestamp.",
+                    description_vi="Thời điểm bắt đầu xử lý ticket, dạng Unix timestamp."),
+                "keywords": FieldDoc(
+                    description="Search keywords indexed for the ticket.",
+                    description_vi="Từ khóa tìm kiếm được lập chỉ mục cho ticket."),
+            },
             # Measured on two live tenants: a ticket averages ~326 KB, so a
             # page of 500 is ~163 MB in the source's memory before the CDK's
             # own overhead. On one tenant that killed a 1 GB container at

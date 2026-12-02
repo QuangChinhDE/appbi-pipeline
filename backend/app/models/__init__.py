@@ -8,6 +8,7 @@ from app.models.builder import (
     BuilderAISource, BuilderAIToolEvent, BuilderProject, BuilderTestRun,
     BuilderTestSession,
 )
+from app.models.dictionary import SourceFieldDefinition
 from app.models.engine import ConnectorDefinition, EngineInstance, EngineMapping
 # Explicit rather than `import *`. A star import tells pyflakes it can no longer
 # tell an undefined name from a star-imported one, which switches off -- for this
@@ -52,7 +53,7 @@ __all__ = [
     "PipelineStream", "PipelineStreamStat", "RunAttempt", "SchemaSnapshot", "SecretRecord",
     "Source", "User", "Workspace",
     "Organization", "Project", "ResourceGrant", "Team", "TeamMember",
-    "OrganizationMembership", "register_transform_tables",
+    "OrganizationMembership", "register_transform_tables", "SourceFieldDefinition",
     # Re-exported models that were absent from __all__ and so looked unused.
     "OAuthGrant", "EngineOperation", "EngineOperationState",
     # The enum surface, previously carried in by a star import.
