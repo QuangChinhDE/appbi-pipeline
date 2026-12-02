@@ -357,6 +357,120 @@ COMMON_FIELD_DOCS: dict[str, FieldDoc] = {
     "form": FieldDoc(
         description="Values of the custom fields defined on this record's form.",
         description_vi="Giá trị các trường tùy biến được định nghĩa trên biểu mẫu của bản ghi này."),
+    "type": FieldDoc(
+        description="The record's type within its application.",
+        description_vi="Kiểu của bản ghi trong ứng dụng của nó."),
+    "gtype": FieldDoc(
+        description="The record's general type.",
+        description_vi="Kiểu tổng quát của bản ghi."),
+    "stats": FieldDoc(
+        description="Aggregated counters and statistics for the record.",
+        description_vi="Các số liệu thống kê tổng hợp của bản ghi."),
+    "data": FieldDoc(
+        description="Additional structured data attached to the record.",
+        description_vi="Dữ liệu có cấu trúc bổ sung gắn với bản ghi."),
+    "acl": FieldDoc(
+        description="Access-control settings for the record.",
+        description_vi="Thiết lập phân quyền truy cập của bản ghi."),
+    "owners": FieldDoc(
+        description="Ids of the users who own the record.",
+        description_vi="Danh sách id người dùng sở hữu bản ghi."),
+    "watchers": FieldDoc(
+        description="Ids of the users watching the record.",
+        description_vi="Danh sách id người dùng đang theo dõi bản ghi."),
+    "collaborators": FieldDoc(
+        description="Ids of the users collaborating on the record.",
+        description_vi="Danh sách id người dùng cùng cộng tác trên bản ghi."),
+    "assignees": FieldDoc(
+        description="Ids of the users the record is assigned to.",
+        description_vi="Danh sách id người dùng được giao bản ghi."),
+    "assignee_id": FieldDoc(
+        description="Id of the user the record is assigned to.",
+        description_vi="Id người dùng được giao bản ghi."),
+    "managers": FieldDoc(
+        description="Ids of the users managing the record.",
+        description_vi="Danh sách id người dùng quản lý bản ghi."),
+    "webhooks": FieldDoc(
+        description="Webhook configuration for the record.",
+        description_vi="Cấu hình webhook của bản ghi."),
+    "incoming_webhook": FieldDoc(
+        description="Incoming-webhook configuration for the record.",
+        description_vi="Cấu hình webhook gửi đến của bản ghi."),
+    "icon": FieldDoc(
+        description="The record's icon.",
+        description_vi="Biểu tượng của bản ghi."),
+    "image": FieldDoc(
+        description="An image for the record.",
+        description_vi="Hình ảnh của bản ghi."),
+    "keywords": FieldDoc(
+        description="Search keywords indexed for the record.",
+        description_vi="Từ khóa tìm kiếm được lập chỉ mục cho bản ghi."),
+    "tags": FieldDoc(
+        description="Tags applied to the record.",
+        description_vi="Các thẻ gắn cho bản ghi."),
+    "labels": FieldDoc(
+        description="Labels applied to the record.",
+        description_vi="Các nhãn gắn cho bản ghi."),
+    "path": FieldDoc(
+        description="The record's path within its hierarchy.",
+        description_vi="Đường dẫn của bản ghi trong cây phân cấp."),
+    "parent_id": FieldDoc(
+        description="Id of the parent record.",
+        description_vi="Id của bản ghi cha."),
+    "group_id": FieldDoc(
+        description="Id of the group the record belongs to.",
+        description_vi="Id nhóm mà bản ghi thuộc về."),
+    "dept_id": FieldDoc(
+        description="Id of the department the record belongs to.",
+        description_vi="Id phòng ban mà bản ghi thuộc về."),
+    "team_id": FieldDoc(
+        description="Id of the team the record belongs to.",
+        description_vi="Id nhóm/phòng mà bản ghi thuộc về."),
+    "area_id": FieldDoc(
+        description="Id of the work area the record belongs to.",
+        description_vi="Id khu vực làm việc mà bản ghi thuộc về."),
+    "office_id": FieldDoc(
+        description="Id of the office the record belongs to.",
+        description_vi="Id văn phòng mà bản ghi thuộc về."),
+    "employee_id": FieldDoc(
+        description="Id of the employee the record is about.",
+        description_vi="Id nhân viên mà bản ghi liên quan."),
+    "cycle_id": FieldDoc(
+        description="Id of the cycle the record belongs to.",
+        description_vi="Id kỳ/chu kỳ mà bản ghi thuộc về."),
+    "stage_id": FieldDoc(
+        description="Id of the record's current stage.",
+        description_vi="Id giai đoạn hiện tại của bản ghi."),
+    "deadline": FieldDoc(
+        description="The record's deadline, as a Unix timestamp.",
+        description_vi="Hạn chót của bản ghi, dạng Unix timestamp."),
+    "start_date": FieldDoc(
+        description="The record's start date.",
+        description_vi="Ngày bắt đầu của bản ghi."),
+    "end_date": FieldDoc(
+        description="The record's end date.",
+        description_vi="Ngày kết thúc của bản ghi."),
+    "embed_link": FieldDoc(
+        description="An embeddable link to the record.",
+        description_vi="Đường dẫn nhúng tới bản ghi."),
+    "comments": FieldDoc(
+        description="Comments on the record.",
+        description_vi="Các bình luận trên bản ghi."),
+    "likes": FieldDoc(
+        description="Likes on the record.",
+        description_vi="Lượt thích trên bản ghi."),
+    "views": FieldDoc(
+        description="View count for the record.",
+        description_vi="Số lượt xem của bản ghi."),
+    "first_name": FieldDoc(
+        description="The person's given name.",
+        description_vi="Tên của người."),
+    "last_name": FieldDoc(
+        description="The person's family name.",
+        description_vi="Họ của người."),
+    "gender": FieldDoc(
+        description="The person's gender.",
+        description_vi="Giới tính của người."),
 }
 
 
@@ -851,15 +965,37 @@ def _schema(connector: BaseConnector, stream: Stream) -> JsonSchema:
     # The dictionary's base layer, cheapest first: Base-wide field conventions,
     # then the stream's own definitions on top (they win), then -- later, at the
     # resolution layer -- a workspace's USER override on top of both. A schema
-    # that already carries its own `description` keeps it.
-    for name, prop in properties.items():
-        common = COMMON_FIELD_DOCS.get(name)
-        if common is not None and isinstance(prop, dict) and "description" not in prop:
-            prop["description"] = common.description
-            prop["description_vi"] = common.description_vi
+    # that already carries its own `description` keeps it. Applied at every depth
+    # because Base reuses the same names nested (`creator.id`, `assignees.name`)
+    # for the same thing, and `field_tree` emits those rows too.
+    _apply_common_docs(properties)
     for path, doc in stream.field_docs.items():
         _annotate(properties, path, doc.description, doc.description_vi)
     return schema
+
+
+def _apply_common_docs(properties: dict[str, Any]) -> None:
+    """Write the common glossary onto every field it names, at any depth.
+
+    Descends the same way `field_tree` and `_annotate` do -- into an object's
+    `properties` and into an array's `items.properties` -- so a name nested in
+    either gets the same default a top-level one would. A property that already
+    carries its own `description` is left alone; a stream's `field_docs` run
+    afterwards and win.
+    """
+    for name, prop in properties.items():
+        if not isinstance(prop, dict):
+            continue
+        common = COMMON_FIELD_DOCS.get(name)
+        if common is not None and "description" not in prop:
+            prop["description"] = common.description
+            prop["description_vi"] = common.description_vi
+        nested = prop.get("properties")
+        if nested is None and prop.get("type") == "array":
+            items = prop.get("items")
+            nested = items.get("properties") if isinstance(items, dict) else None
+        if isinstance(nested, dict):
+            _apply_common_docs(nested)
 
 
 def _annotate(properties: dict[str, Any], path: str, english: str, vietnamese: str) -> None:

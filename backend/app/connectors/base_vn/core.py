@@ -160,6 +160,50 @@ WORKFLOW = BaseConnector(
             incremental=Incremental(client_side=True),
             fields={"name": "string", "workflow_id": "string",
                     "stage_id": "string"},
+            field_docs={
+                "workflow_id": FieldDoc(
+                    description="Id of the workflow the job runs through.",
+                    description_vi="Id quy trình mà job đang chạy qua."),
+                "stage_id": FieldDoc(
+                    description="Id of the job's current stage in its workflow.",
+                    description_vi="Id giai đoạn hiện tại của job trong quy trình."),
+                "stage_start": FieldDoc(
+                    description="When the job entered its current stage, as a Unix timestamp.",
+                    description_vi="Thời điểm job vào giai đoạn hiện tại, dạng Unix timestamp."),
+                "stage_deadline": FieldDoc(
+                    description="Deadline of the job's current stage, as a Unix timestamp.",
+                    description_vi="Hạn chót của giai đoạn hiện tại của job, dạng Unix timestamp."),
+                "deadline_assign": FieldDoc(
+                    description="When the job's deadline was assigned, as a Unix timestamp.",
+                    description_vi="Thời điểm gán hạn chót cho job, dạng Unix timestamp."),
+                "finish_at": FieldDoc(
+                    description="When the job finished, as a Unix timestamp.",
+                    description_vi="Thời điểm job hoàn thành, dạng Unix timestamp."),
+                "first_assignee": FieldDoc(
+                    description="Id of the user first assigned to the job.",
+                    description_vi="Id người dùng được giao job đầu tiên."),
+                "state": FieldDoc(
+                    description="The job's current state.",
+                    description_vi="Trạng thái hiện tại của job."),
+                "title": FieldDoc(
+                    description="The job's title.",
+                    description_vi="Tiêu đề của job."),
+                "is_archive": FieldDoc(
+                    description="Whether the job has been archived.",
+                    description_vi="Job đã được lưu trữ hay chưa."),
+                "content_short": FieldDoc(
+                    description="A shortened form of the job's content.",
+                    description_vi="Dạng rút gọn của nội dung job."),
+                "starred": FieldDoc(
+                    description="Whether the job is starred.",
+                    description_vi="Job có được đánh dấu sao hay không."),
+                "todos": FieldDoc(
+                    description="The job's checklist items.",
+                    description_vi="Các mục việc cần làm (checklist) của job."),
+                "results": FieldDoc(
+                    description="The job's recorded results.",
+                    description_vi="Kết quả đã ghi nhận của job."),
+            },
             note="Jobs are the fact table here; everything else is a dimension.",
         ),
         Stream(
@@ -237,6 +281,38 @@ TIMEOFF = BaseConnector(
             incremental=Incremental(field="last_update", param="updated_from"),
             fields={"user_id": "string", "status": "string",
                     "start_date": "string", "end_date": "string"},
+            field_docs={
+                "paid_timeoff": FieldDoc(
+                    description="Whether the leave is paid.",
+                    description_vi="Kỳ nghỉ có được trả lương hay không."),
+                "approvals": FieldDoc(
+                    description="The approvals recorded on the leave request.",
+                    description_vi="Các phê duyệt đã ghi nhận trên đơn nghỉ."),
+                "rejections": FieldDoc(
+                    description="The rejections recorded on the leave request.",
+                    description_vi="Các lần từ chối đã ghi nhận trên đơn nghỉ."),
+                "reviewers": FieldDoc(
+                    description="Ids of the users who review the leave request.",
+                    description_vi="Danh sách id người dùng duyệt đơn nghỉ."),
+                "confirm": FieldDoc(
+                    description="Whether the leave has been confirmed.",
+                    description_vi="Đơn nghỉ đã được xác nhận hay chưa."),
+                "state": FieldDoc(
+                    description="The leave request's current state.",
+                    description_vi="Trạng thái hiện tại của đơn nghỉ."),
+                "locked": FieldDoc(
+                    description="Whether the leave request is locked from further changes.",
+                    description_vi="Đơn nghỉ có bị khóa không cho sửa tiếp hay không."),
+                "shifts": FieldDoc(
+                    description="The shifts the leave covers.",
+                    description_vi="Các ca làm việc mà kỳ nghỉ bao phủ."),
+                "results": FieldDoc(
+                    description="The outcome of the leave request.",
+                    description_vi="Kết quả của đơn nghỉ."),
+                "workflow": FieldDoc(
+                    description="The approval workflow applied to the leave request.",
+                    description_vi="Quy trình phê duyệt áp dụng cho đơn nghỉ."),
+            },
             note="Leave requests.",
         ),
     ),

@@ -44,7 +44,7 @@ password here.
 
 from __future__ import annotations
 
-from ._shared import BaseConnector, Incremental, Stream
+from ._shared import BaseConnector, FieldDoc, Incremental, Stream
 
 # Income runs on `extapi/v1`, not `publicapi/v2`. The bounds go in the form
 # body and the range has to be closed: `?updated_from=0` is answered
@@ -62,9 +62,40 @@ _EMPTY_WINDOW = {
 }
 
 
+#: The money columns both documents share, named once.
+_AMOUNT_DOCS = {
+    "total": FieldDoc(
+        description="The document's total amount.",
+        description_vi="Tổng số tiền của chứng từ."),
+    "amount_incl": FieldDoc(
+        description="The amount including tax.",
+        description_vi="Số tiền đã bao gồm thuế."),
+    "amount_excl": FieldDoc(
+        description="The amount excluding tax.",
+        description_vi="Số tiền chưa bao gồm thuế."),
+    "amount_tax": FieldDoc(
+        description="The tax amount.",
+        description_vi="Số tiền thuế."),
+    "amount_received": FieldDoc(
+        description="The amount received so far.",
+        description_vi="Số tiền đã thu được đến hiện tại."),
+    "tax": FieldDoc(
+        description="Tax applied to the document.",
+        description_vi="Thuế áp dụng cho chứng từ."),
+    "customer_id": FieldDoc(
+        description="Id of the customer the document is for.",
+        description_vi="Id khách hàng của chứng từ."),
+    "reference": FieldDoc(
+        description="An external reference for the document.",
+        description_vi="Mã tham chiếu bên ngoài của chứng từ."),
+}
+
+
 def _document(name: str, collection: str, *, source: str,
               incremental: Incremental = _INC,
-              fields: dict[str, str] | None = None, note: str = "") -> Stream:
+              fields: dict[str, str] | None = None,
+              field_docs: dict[str, FieldDoc] | None = None,
+              note: str = "") -> Stream:
     """An array of a document endpoint.
 
     The documents themselves page normally: a short page is the last. A
@@ -80,7 +111,7 @@ def _document(name: str, collection: str, *, source: str,
         name=name, path=f"{source}/last.update",
         collection=("data", collection),
         primary_key=("id",), incremental=incremental,
-        fields=fields or {}, note=note, **paging,
+        fields=fields or {}, field_docs=field_docs or {}, note=note, **paging,
     )
 
 
@@ -107,10 +138,58 @@ INCOME = BaseConnector(
         _document("income", "incomes", source="incomes",
                   fields={"name": "string", "customer_id": "string",
                           "total": "number", "status": "string"},
+                  field_docs={
+                      **_AMOUNT_DOCS,
+                      "income_type_id": FieldDoc(
+                          description="Id of the income type.",
+                          description_vi="Id loại doanh thu."),
+                      "income_value": FieldDoc(
+                          description="The income value of the document.",
+                          description_vi="Giá trị doanh thu của chứng từ."),
+                      "inflow_code_id": FieldDoc(
+                          description="Id of the inflow code the document is classified under.",
+                          description_vi="Id mã dòng tiền mà chứng từ được phân loại."),
+                      "revenue_unit_id": FieldDoc(
+                          description="Id of the revenue unit the document belongs to.",
+                          description_vi="Id đơn vị doanh thu mà chứng từ thuộc về."),
+                      "due_date": FieldDoc(
+                          description="The document's due date.",
+                          description_vi="Ngày đến hạn của chứng từ."),
+                      "record_date": FieldDoc(
+                          description="The date the document was recorded.",
+                          description_vi="Ngày ghi nhận chứng từ."),
+                      "to_be_received": FieldDoc(
+                          description="The amount still to be received.",
+                          description_vi="Số tiền còn phải thu."),
+                      "salesperson": FieldDoc(
+                          description="The salesperson credited with the document.",
+                          description_vi="Nhân viên kinh doanh được ghi nhận cho chứng từ."),
+                      "sale_type": FieldDoc(
+                          description="The sale type of the document.",
+                          description_vi="Loại bán hàng của chứng từ."),
+                  },
                   note="Revenue documents."),
         _document("inflow", "inflows", source="inflows",
                   fields={"name": "string", "customer_id": "string",
                           "total": "number", "status": "string"},
+                  field_docs={
+                      **_AMOUNT_DOCS,
+                      "inflow_type_id": FieldDoc(
+                          description="Id of the inflow type.",
+                          description_vi="Id loại dòng tiền."),
+                      "inflow_code_id": FieldDoc(
+                          description="Id of the inflow code the document is classified under.",
+                          description_vi="Id mã dòng tiền mà chứng từ được phân loại."),
+                      "receive_date": FieldDoc(
+                          description="The date the money was received.",
+                          description_vi="Ngày nhận được tiền."),
+                      "amount_unused": FieldDoc(
+                          description="The received amount not yet allocated.",
+                          description_vi="Số tiền đã nhận nhưng chưa phân bổ."),
+                      "revenue_amount": FieldDoc(
+                          description="The portion recognised as revenue.",
+                          description_vi="Phần được ghi nhận là doanh thu."),
+                  },
                   note="Cash inflows."),
 
         # ── their line-level detail ─────────────────────────────────────────

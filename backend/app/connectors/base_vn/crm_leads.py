@@ -94,7 +94,7 @@ Measured against a live tenant
 
 from __future__ import annotations
 
-from ._shared import BaseConnector, ConfigField, Incremental, Parent, Stream
+from ._shared import BaseConnector, ConfigField, FieldDoc, Incremental, Parent, Stream
 
 #: The same hosts the Sales connector answers on, primary first -- see the
 #: comment there, including why `base.com.vn` is offered but not the default.
@@ -183,6 +183,14 @@ CRM_LEADS = BaseConnector(
                     "stage": "string", "status": "string",
                     "source_id": "string", "owner_id": "string",
                     "last_update": "string"},
+            field_docs={
+                "stage": FieldDoc(
+                    description="The lead's current stage.",
+                    description_vi="Giai đoạn hiện tại của lead."),
+                "source_id": FieldDoc(
+                    description="Id of the source the lead came from.",
+                    description_vi="Id nguồn mà lead đến từ."),
+            },
             note="Leads, read per service, filtered incrementally by "
                  "last_update on the server.",
         ),

@@ -355,6 +355,50 @@ PAYROLL = BaseConnector(
             name="record", path="record/list", collection=("records",),
             parent=Parent(stream="payroll", inject="payroll_id"),
             fields={"payroll_id": "string", "employee_id": "string"},
+            field_docs={
+                "payroll_id": FieldDoc(
+                    description="Id of the payroll this record belongs to.",
+                    description_vi="Id bảng lương mà bản ghi này thuộc về."),
+                "employee_code": FieldDoc(
+                    description="The employee's code.",
+                    description_vi="Mã nhân viên."),
+                "take_home": FieldDoc(
+                    description="The employee's take-home pay.",
+                    description_vi="Lương thực nhận của nhân viên."),
+                "total_income": FieldDoc(
+                    description="Total income in the pay record.",
+                    description_vi="Tổng thu nhập trong bản ghi lương."),
+                "total_salaries": FieldDoc(
+                    description="Total salary amount in the pay record.",
+                    description_vi="Tổng tiền lương trong bản ghi."),
+                "total_tax": FieldDoc(
+                    description="Total tax deducted in the pay record.",
+                    description_vi="Tổng thuế khấu trừ trong bản ghi."),
+                "total_insurance": FieldDoc(
+                    description="Total insurance deducted in the pay record.",
+                    description_vi="Tổng bảo hiểm khấu trừ trong bản ghi."),
+                "total_benefits": FieldDoc(
+                    description="Total benefits in the pay record.",
+                    description_vi="Tổng phúc lợi trong bản ghi."),
+                "total_company": FieldDoc(
+                    description="Total company-paid amount in the pay record.",
+                    description_vi="Tổng chi phí công ty chi trả trong bản ghi."),
+                "total_other_incomes": FieldDoc(
+                    description="Total other income in the pay record.",
+                    description_vi="Tổng thu nhập khác trong bản ghi."),
+                "report_month": FieldDoc(
+                    description="The month the pay record reports on.",
+                    description_vi="Tháng mà bản ghi lương báo cáo."),
+                "report_year": FieldDoc(
+                    description="The year the pay record reports on.",
+                    description_vi="Năm mà bản ghi lương báo cáo."),
+                "confirm_status": FieldDoc(
+                    description="The record's confirmation status.",
+                    description_vi="Trạng thái xác nhận của bản ghi."),
+                "is_main": FieldDoc(
+                    description="Whether this is the employee's main pay record for the payroll.",
+                    description_vi="Đây có phải bản ghi lương chính của nhân viên trong bảng lương hay không."),
+            },
             note="Per-employee payroll records. Grandchild of cycle.",
         ),
     ),

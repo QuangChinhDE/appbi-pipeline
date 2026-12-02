@@ -15,7 +15,7 @@ import uuid
 
 import pytest
 
-from app.connectors.base_vn._shared import COMMON_FIELD_DOCS, _schema
+from app.connectors.base_vn._shared import COMMON_FIELD_DOCS, _apply_common_docs, _schema
 from app.connectors.base_vn.core import ACCOUNT
 from app.core.errors import ValidationError
 from app.models.dictionary import ORIGIN_CONNECTOR, ORIGIN_USER
@@ -71,6 +71,19 @@ def test_stream_field_doc_overrides_common_glossary() -> None:
     rows = {r["path"]: r for r in schema_service.field_tree(_schema(ACCOUNT, user))}
     assert rows["id"]["description"] == user.field_docs["id"].description
     assert rows["id"]["description"] != COMMON_FIELD_DOCS["id"].description
+
+
+def test_common_glossary_applies_to_nested_fields() -> None:
+    """The glossary reaches a field nested in an object or an array's items, the
+    same way `field_tree` descends -- Base reuses `id`/`name` nested."""
+    props = {
+        "leader": {"type": "object", "properties": {"id": {"type": ["null", "string"]}}},
+        "members": {"type": "array",
+                    "items": {"properties": {"name": {"type": ["null", "string"]}}}},
+    }
+    _apply_common_docs(props)
+    assert props["leader"]["properties"]["id"]["description"] == COMMON_FIELD_DOCS["id"].description
+    assert props["members"]["items"]["properties"]["name"]["description"] == COMMON_FIELD_DOCS["name"].description
 
 
 # ── resolution precedence (AC 5), overlay and revert view (AC 3) ──────────────

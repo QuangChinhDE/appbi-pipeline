@@ -33,7 +33,7 @@ Two things this measurement found that the spec would not have told us:
 
 from __future__ import annotations
 
-from ._shared import BaseConnector, Incremental, Stream
+from ._shared import BaseConnector, FieldDoc, Incremental, Stream
 
 SCHEDULE = BaseConnector(
     app="schedule",
@@ -65,6 +65,32 @@ SCHEDULE = BaseConnector(
                 "position_id": "string", "position_name": "string",
                 "type_id": "string", "type_name": "string",
                 "published": "string",
+            },
+            field_docs={
+                "date": FieldDoc(
+                    description="The calendar date of the shift.",
+                    description_vi="Ngày diễn ra ca làm việc."),
+                "s_time": FieldDoc(
+                    description="The shift's start time.",
+                    description_vi="Giờ bắt đầu ca làm việc."),
+                "e_time": FieldDoc(
+                    description="The shift's end time.",
+                    description_vi="Giờ kết thúc ca làm việc."),
+                "position_id": FieldDoc(
+                    description="Id of the position the shift is assigned to.",
+                    description_vi="Id vị trí được phân cho ca làm việc."),
+                "position_name": FieldDoc(
+                    description="Name of the position the shift is assigned to.",
+                    description_vi="Tên vị trí được phân cho ca làm việc."),
+                "type_id": FieldDoc(
+                    description="Id of the shift type.",
+                    description_vi="Id loại ca làm việc."),
+                "type_name": FieldDoc(
+                    description="Name of the shift type.",
+                    description_vi="Tên loại ca làm việc."),
+                "published": FieldDoc(
+                    description="Whether the shift has been published to staff.",
+                    description_vi="Ca làm việc đã được công bố cho nhân viên hay chưa."),
             },
             note="One row per assigned shift, across the account's full "
                  "history -- the endpoint has no way to ask for less.",

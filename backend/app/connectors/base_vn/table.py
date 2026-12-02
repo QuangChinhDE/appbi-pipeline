@@ -48,7 +48,7 @@ rows):
 
 from __future__ import annotations
 
-from ._shared import BaseConnector, Incremental, Scope, Stream
+from ._shared import BaseConnector, FieldDoc, Incremental, Scope, Stream
 
 TABLE = BaseConnector(
     app="table",
@@ -115,6 +115,16 @@ TABLE = BaseConnector(
                 # customer's table would drop another's columns.
                 "form": "array",
                 "vals": "object",
+            },
+            field_docs={
+                "table_id": FieldDoc(
+                    description="Id of the Base Table the record belongs to.",
+                    description_vi="Id bảng Base Table mà bản ghi thuộc về."),
+                "vals": FieldDoc(
+                    description="The record's cell values, keyed by column "
+                                "(f1, f2, ...); the columns are defined in form.",
+                    description_vi="Giá trị các ô của bản ghi, theo khóa cột "
+                                   "(f1, f2, ...); định nghĩa cột nằm trong form."),
             },
             note=(
                 "One row per record, per named table. Reading is per table by "

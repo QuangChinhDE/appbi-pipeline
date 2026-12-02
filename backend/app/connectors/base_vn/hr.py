@@ -140,7 +140,24 @@ HRM = BaseConnector(
 
         # Employment terms.
         _hrm("contract", "contract/list", "contracts",
-             fields={"employee_id": "string", "type_id": "string"}),
+             fields={"employee_id": "string", "type_id": "string"},
+             field_docs={
+                 "type_id": FieldDoc(
+                     description="Id of the contract type.",
+                     description_vi="Id loại hợp đồng."),
+                 "basic_salary": FieldDoc(
+                     description="The basic salary set in the contract.",
+                     description_vi="Lương cơ bản theo hợp đồng."),
+                 "salary": FieldDoc(
+                     description="The salary set in the contract.",
+                     description_vi="Mức lương theo hợp đồng."),
+                 "is_current": FieldDoc(
+                     description="Whether this is the employee's current contract.",
+                     description_vi="Đây có phải là hợp đồng hiện hành của nhân viên hay không."),
+                 "is_probation": FieldDoc(
+                     description="Whether this is a probation contract.",
+                     description_vi="Đây có phải là hợp đồng thử việc hay không."),
+             }),
         _hrm("contract_type", "contract/types", "types",
              incremental=False, paginate=False, fields={"name": "string"},
              note="A short fixed enumeration."),
@@ -178,13 +195,38 @@ HRM = BaseConnector(
         _hrm("timesheet", "timesheet/list", "timesheets",
              incremental=False,
              fields={"employee_id": "string"},
+             field_docs={
+                 "hours_per_day": FieldDoc(
+                     description="Standard working hours per day on the timesheet.",
+                     description_vi="Số giờ làm việc chuẩn mỗi ngày trên bảng chấm công."),
+                 "num_shifts": FieldDoc(
+                     description="Number of shifts on the timesheet.",
+                     description_vi="Số ca làm việc trên bảng chấm công."),
+                 "points_per_day": FieldDoc(
+                     description="Work points counted per day.",
+                     description_vi="Số điểm công tính mỗi ngày."),
+                 "working_days": FieldDoc(
+                     description="The configured working days.",
+                     description_vi="Các ngày làm việc được cấu hình."),
+                 "shifts": FieldDoc(
+                     description="The shifts that make up the timesheet.",
+                     description_vi="Các ca làm việc cấu thành bảng chấm công."),
+             },
              note="No cursor: the old manifest had none either, and Base "
                   "documents no `updated_from` here. Paginated now, which it "
                   "was not -- a timesheet list is one of the largest tables "
                   "in the application."),
         _hrm("payroll_cycle", "payroll/cycles", "cycles", fields={"name": "string"}),
         _hrm("payroll_record", "payroll/records", "records",
-             fields={"employee_id": "string", "cycle_id": "string"}),
+             fields={"employee_id": "string", "cycle_id": "string"},
+             field_docs={
+                 "benefits": FieldDoc(
+                     description="Benefit amounts included in the pay record.",
+                     description_vi="Các khoản phúc lợi tính trong bản ghi lương."),
+                 "cycle_policy_id": FieldDoc(
+                     description="Id of the payroll policy applied for the cycle.",
+                     description_vi="Id chính sách tính lương áp dụng cho kỳ."),
+             }),
     ),
 )
 
@@ -203,6 +245,29 @@ HIRING = BaseConnector(
             name="opening", path="opening/list", collection=("openings",),
             page_size_field="num_per_page",
             fields={"name": "string", "dept_id": "string"},
+            field_docs={
+                "num_positions": FieldDoc(
+                    description="Number of positions the opening is hiring for.",
+                    description_vi="Số vị trí cần tuyển của tin tuyển dụng."),
+                "salary": FieldDoc(
+                    description="The salary offered for the opening.",
+                    description_vi="Mức lương đề xuất cho vị trí tuyển dụng."),
+                "talent_pool_id": FieldDoc(
+                    description="Id of the talent pool linked to the opening.",
+                    description_vi="Id kho ứng viên liên kết với tin tuyển dụng."),
+                "company_name": FieldDoc(
+                    description="Name of the hiring company.",
+                    description_vi="Tên công ty tuyển dụng."),
+                "office_name": FieldDoc(
+                    description="Name of the office the opening is for.",
+                    description_vi="Tên văn phòng của vị trí tuyển dụng."),
+                "locations": FieldDoc(
+                    description="Work locations for the opening.",
+                    description_vi="Các địa điểm làm việc của vị trí tuyển dụng."),
+                "period": FieldDoc(
+                    description="The hiring period for the opening.",
+                    description_vi="Thời gian tuyển dụng của vị trí."),
+            },
             note="Job openings. Parent of candidates and stages.",
         ),
         Stream(
@@ -227,6 +292,47 @@ HIRING = BaseConnector(
             page_size_field="num_per_page",
             fields={"name": "string", "email": "string",
                     "opening_id": "string", "stage_id": "string"},
+            field_docs={
+                "opening_id": FieldDoc(
+                    description="Id of the opening the candidate applied to.",
+                    description_vi="Id vị trí tuyển dụng mà ứng viên ứng tuyển."),
+                "score": FieldDoc(
+                    description="The candidate's evaluation score.",
+                    description_vi="Điểm đánh giá của ứng viên."),
+                "source": FieldDoc(
+                    description="Where the candidate came from (the sourcing channel).",
+                    description_vi="Nguồn ứng viên (kênh tiếp cận)."),
+                "cvs": FieldDoc(
+                    description="The candidate's CV files.",
+                    description_vi="Các tệp CV của ứng viên."),
+                "evaluations": FieldDoc(
+                    description="Evaluations recorded for the candidate.",
+                    description_vi="Các đánh giá đã ghi nhận cho ứng viên."),
+                "interview_count": FieldDoc(
+                    description="Number of interviews the candidate has had.",
+                    description_vi="Số buổi phỏng vấn ứng viên đã tham gia."),
+                "title": FieldDoc(
+                    description="The candidate's professional title.",
+                    description_vi="Chức danh nghề nghiệp của ứng viên."),
+                "prefix": FieldDoc(
+                    description="The candidate's name prefix (title of address).",
+                    description_vi="Tiền tố tên/xưng hô của ứng viên."),
+                "reason": FieldDoc(
+                    description="Reason recorded for the candidate's current outcome.",
+                    description_vi="Lý do ghi nhận cho kết quả hiện tại của ứng viên."),
+                "time_apply": FieldDoc(
+                    description="When the candidate applied, as a Unix timestamp.",
+                    description_vi="Thời điểm ứng viên nộp đơn, dạng Unix timestamp."),
+                "time_hired": FieldDoc(
+                    description="When the candidate was hired, as a Unix timestamp.",
+                    description_vi="Thời điểm ứng viên được tuyển, dạng Unix timestamp."),
+                "time_offered": FieldDoc(
+                    description="When the candidate was made an offer, as a Unix timestamp.",
+                    description_vi="Thời điểm ứng viên được đề nghị nhận việc, dạng Unix timestamp."),
+                "time_rejected": FieldDoc(
+                    description="When the candidate was rejected, as a Unix timestamp.",
+                    description_vi="Thời điểm ứng viên bị từ chối, dạng Unix timestamp."),
+            },
             note="The fact table, read per opening.",
         ),
         Stream(
