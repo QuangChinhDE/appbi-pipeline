@@ -390,6 +390,36 @@ def serialise(perms: dict[Module, set[Action]]) -> dict[str, list[str]]:
     }
 
 
+#: Actions that are useless without one in another module. Advisory only: no
+#: gate reads this, and nothing is added to a seat on anyone's behalf -- an
+#: administrator may mean exactly the narrow seat they built. It exists because
+#: running a pipeline (PIPELINES) and watching it (MONITORING) are separate
+#: modules, and four pilot seats were saved that could press Run but never see
+#: the run or its log. Declared once here and shipped in `catalogue()`, so the
+#: editor warns from the same rule the backend states.
+COMPANIONS: tuple[dict, ...] = (
+    {"code": "RUNS_NEED_MONITORING",
+     "when": (Module.PIPELINES, (Action.VIEW, Action.OPERATE)),
+     "needs": (Module.MONITORING, Action.VIEW)},
+    {"code": "OPERATE_NEEDS_LOGS",
+     "when": (Module.PIPELINES, (Action.OPERATE,)),
+     "needs": (Module.MONITORING, Action.VIEW_DATA)},
+)
+
+
+def companion_gaps(perms: dict[Module, set[Action]]) -> list[str]:
+    """Codes of the `COMPANIONS` rules this resolved map breaks."""
+    gaps = []
+    for rule in COMPANIONS:
+        module, any_of = rule["when"]
+        needs_module, needs_action = rule["needs"]
+        held = perms.get(module, set())
+        if any(a in held for a in any_of) and \
+                needs_action not in perms.get(needs_module, set()):
+            gaps.append(rule["code"])
+    return gaps
+
+
 def catalogue() -> dict:
     """Everything a permission editor needs, so the browser hardcodes nothing.
 
@@ -418,6 +448,14 @@ def catalogue() -> dict:
         "presets": {role.value: template(role) for role in TEMPLATES},
         "org_actions": [a.value for a in ORG_ACTIONS],
         "resource_modules": sorted(m.value for m in RESOURCE_MODULES),
+        "companions": [
+            {"code": rule["code"],
+             "when": {"module": rule["when"][0].value,
+                      "any_of": [a.value for a in rule["when"][1]]},
+             "needs": {"module": rule["needs"][0].value,
+                       "action": rule["needs"][1].value}}
+            for rule in COMPANIONS
+        ],
     }
 
 
