@@ -1370,6 +1370,13 @@ export interface PermissionCatalog {
   /** Actions grantable on an organisation. */
   org_actions: string[];
   resource_modules: string[];
+  /** Advisory pairings: holding `when` without `needs` leaves a seat that can
+   *  act but not see. Warned about, never enforced. */
+  companions?: {
+    code: string;
+    when: { module: string; any_of: string[] };
+    needs: { module: string; action: string };
+  }[];
 }
 
 /**

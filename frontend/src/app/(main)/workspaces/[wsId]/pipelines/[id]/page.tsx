@@ -9,12 +9,13 @@ import { ErrorRemediationCard, fromApiError, type RemediationInput }
 import { SchemaDiffViewer } from '@/components/integrations/SchemaDiffViewer';
 import { CONTENT_MEASURE, DetailBody, Card } from '@/components/layout/PageLayout';
 import { Button } from '@/components/ui/Button';
-import { ErrorState, Spinner } from '@/components/ui/Feedback';
+import { EmptyState, ErrorState, Spinner } from '@/components/ui/Feedback';
 import { ConfirmDialog } from '@/components/ui/Modal';
 import { Tabs } from '@/components/ui/Tabs';
 import { ShareDialog } from '@/components/settings/ShareDialog';
 import { cn } from '@/lib/utils';
 import { useWorkspaceId } from '@/hooks/use-current-user';
+import { usePermissions } from '@/hooks/use-permissions';
 import { useUrlTab } from '@/hooks/use-url-tab';
 import { toastError, toastSuccess } from '@/hooks/use-toast';
 import { pipelineApi, runApi } from '@/lib/api';
@@ -41,6 +42,11 @@ export default function PipelineDetailPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const workspaceId = useWorkspaceId();
+  // Run history is the Monitoring module's, gated on the module alone, so the
+  // module check is the whole answer here. Without it the list 403s and the
+  // tab used to read as "no runs yet".
+  const { can } = usePermissions();
+  const canSeeRuns = can('monitoring', 'view');
 
   const { tab, hrefForQuery, queryValue, setQuery } = useUrlTab(TABS, 'status');
   const [failure, setFailure] = React.useState<RemediationInput | null>(null);
@@ -75,7 +81,7 @@ export default function PipelineDetailPage() {
       status: outcome === 'ALL' ? undefined : outcome,
       limit: jobLimit,
     }),
-    enabled: tab === 'jobs' || tab === 'status',
+    enabled: canSeeRuns && (tab === 'jobs' || tab === 'status'),
     placeholderData: (previous) => previous,
     refetchInterval: pipeline?.health.code === 'RUNNING' ? 5_000 : false,
   });
@@ -245,7 +251,11 @@ export default function PipelineDetailPage() {
           />
         )}
 
-        {tab === 'jobs' && (
+        {tab === 'jobs' && !canSeeRuns && (
+          <Card><EmptyState title={t('pipelines.runsNeedMonitoring')} compact /></Card>
+        )}
+
+        {tab === 'jobs' && canSeeRuns && (
           <JobHistoryTab
             runs={runs.data?.items ?? []}
             total={runs.data?.page.total ?? 0}

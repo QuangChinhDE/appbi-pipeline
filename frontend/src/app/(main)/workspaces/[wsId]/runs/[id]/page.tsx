@@ -185,7 +185,11 @@ export default function RunDetailPage() {
         </ol>}
       </Card>}
 
-      {tab === 'logs' && <Card><LogViewer runId={runId} live={isActive} /></Card>}
+      {tab === 'logs' && <Card>{run.actions.can_view_logs === false
+        // The backend says why it would refuse; asking anyway only to show a
+        // 403 is the "can press it, cannot see it" screen this replaces.
+        ? <EmptyState title={t('runs.logsDenied')} compact />
+        : <LogViewer runId={runId} live={isActive} />}</Card>}
     </DetailBody>
   </div>;
 }

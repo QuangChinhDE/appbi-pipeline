@@ -131,6 +131,10 @@ async def list_runs(
     for row in rows:
         if row.pipeline_id in held:
             row.pipeline_actions = held[row.pipeline_id]
+            # What `get` sets too, so `can_view_logs` on a list row agrees with
+            # the same run opened on its own.
+            row.pipeline_restricted = (
+                pipelines[row.pipeline_id].access_mode == resource_access.RESTRICTED)
 
     counts_stmt = (
         select(PipelineRun.status, func.count())
@@ -188,11 +192,7 @@ async def fetch_logs(
     """
     ctx.require(Module.MONITORING, Action.VIEW_DATA)
     run = await get(session, ctx, run_id)
-    # Logs quote rows. On a restricted pipeline, reading them is reading that
-    # pipeline's data, so the pipeline grant must carry view_data too; an
-    # inherit pipeline behaves as it always did.
-    if getattr(run, "pipeline_restricted", False) and \
-            Action.VIEW_DATA not in _pipeline_actions(ctx, run):
+    if log_denial(ctx, run) is not None:
         raise ForbiddenError(
             "This account may not read the data of this pipeline.",
             code="RESOURCE_ACTION_DENIED",
@@ -211,13 +211,33 @@ async def fetch_logs(
     return result.lines, result.next_cursor, result.has_more, result.total_lines
 
 
+def log_denial(ctx: RequestContext, run: PipelineRun) -> str | None:
+    """Why this caller may not read the run's log, or None when they may.
+
+    The one definition both `fetch_logs` and `actions_for` read. They used to
+    disagree: the gate refused while `can_view_logs` said True to everyone, so
+    a seat with `pipelines:operate` and no `monitoring:view_data` was shown a
+    Logs tab that answered 403 -- the "can press it, cannot see it" persona.
+
+    Logs quote rows, so reading one is reading data: the module needs
+    `monitoring:view_data`, and on a restricted pipeline the pipeline grant
+    must carry `view_data` too. An inherit pipeline behaves as it always did.
+    """
+    if not ctx.can(Module.MONITORING, Action.VIEW_DATA):
+        return "MONITORING"
+    if getattr(run, "pipeline_restricted", False) and \
+            Action.VIEW_DATA not in _pipeline_actions(ctx, run):
+        return "RESOURCE"
+    return None
+
+
 def actions_for(ctx: RequestContext, run: PipelineRun) -> dict[str, bool]:
     can_operate = Action.OPERATE in _pipeline_actions(ctx, run)
     return {
         "can_cancel": can_operate and run.status.is_active
                       and run.status is not RunStatus.CANCEL_REQUESTED,
         "can_retry": can_operate and run.status in RETRYABLE,
-        "can_view_logs": True,
+        "can_view_logs": log_denial(ctx, run) is None,
     }
 
 

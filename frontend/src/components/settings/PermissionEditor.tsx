@@ -68,8 +68,26 @@ export function PermissionEditor({
     onChange({ ...value, [module]: [...actions].sort() });
   };
 
+  // Rules come from the catalogue, so this file decides nothing about which
+  // actions belong together -- it only reports what the backend declared.
+  const gaps = (catalog.companions ?? []).filter((rule) => {
+    const held = value[rule.when.module] ?? [];
+    return rule.when.any_of.some((a) => held.includes(a))
+      && !(value[rule.needs.module] ?? []).includes(rule.needs.action);
+  });
+
   return (
     <div className="overflow-hidden rounded-lg border border-[rgb(var(--border-line))]">
+      {gaps.length > 0 && (
+        <ul data-testid="perm-companion-warnings"
+          className="space-y-1 border-b border-[rgb(var(--border-line))] bg-warning/10 px-3 py-2">
+          {gaps.map((rule) => (
+            <li key={rule.code} className="text-caption text-text-secondary">
+              {tf([`perm.companion.${rule.code}`], rule.code)}
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="hidden border-b border-[rgb(var(--border-line))] bg-surface-2 px-3 py-2 text-tiny uppercase tracking-[0.08em] text-text-quaternary sm:grid sm:grid-cols-[minmax(0,1fr)_11rem_auto] sm:gap-3">
         <span className="font-emphasis">{t('perm.colModule')}</span>
         <span className="font-emphasis">{t('perm.colLevel')}</span>

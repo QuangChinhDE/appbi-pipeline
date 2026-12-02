@@ -111,7 +111,8 @@ def _transform_run_view(
             "can_cancel": can_operate and run.status.is_active
                           and run.status.value != "CANCEL_REQUESTED",
             "can_retry": can_operate and retryable,
-            "can_view_logs": True,
+            # The same gate the log route applies to a transform run below.
+            "can_view_logs": ctx.can(Module.TRANSFORMS, Action.VIEW),
         },
     )
 
@@ -275,6 +276,12 @@ async def logs(
             session, ctx, run_id, cursor=cursor, limit=limit,
         )
     else:
+        # This branch used to check nothing: any member of the workspace could
+        # read a dbt log here. It now asks exactly what the transform's own log
+        # route (`transforms/api.py::invocation_logs`) asks, so the same log is
+        # not behind two different gates. Whether dbt logs should need
+        # view_data is a separate decision, to be made on both routes at once.
+        ctx.require(Module.TRANSFORMS, Action.VIEW)
         invocation = await transform_service.get(session, ctx, run_id)
         lines, next_cursor, has_more, total = await transform_executor.fetch_logs(
             session, invocation, cursor=cursor, limit=limit,
