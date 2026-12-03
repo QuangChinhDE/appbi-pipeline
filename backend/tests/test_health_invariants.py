@@ -27,7 +27,7 @@ import pytest
 from app.core.errors import ErrorCategory
 from app.models.enums import (
     AlertEventType, HealthLevel, NotificationStatus, PipelineHealth,
-    PipelineStatus, ResourceStatus, RunStatus, Severity,
+    PipelineStatus, ProductResourceType, ResourceStatus, RunStatus, Severity,
 )
 from app.models.integration import Destination, Pipeline, Source
 from app.models.ops import Notification
@@ -346,3 +346,78 @@ def test_reliability_with_nothing_finished_makes_no_claim():
     metrics = _metrics([], [])
     assert metrics["reliability"].value is None
     assert metrics["reliability"].tone == "neutral"
+
+
+# ── alerts: when it failed, not when somebody looked ───────────────────────
+
+def _note(resource_id, *, failed_ago, touched_ago=None, kind=AlertEventType.RUN_FAILED,
+          resource_type=ProductResourceType.PIPELINE):
+    failed = NOW - failed_ago
+    return Notification(
+        id=uuid.uuid4(), workspace_id=WS, event_type=kind,
+        severity=Severity.CRITICAL, status=NotificationStatus.ACKNOWLEDGED,
+        title="Pipeline failed", body="", dedup_key="x",
+        resource_id=resource_id, resource_type=resource_type, occurrence_count=1,
+        created_at=failed, last_seen_at=failed,
+        updated_at=NOW - touched_ago if touched_ago is not None else failed,
+    )
+
+
+def test_acknowledging_an_old_failure_does_not_bring_it_back():
+    """From a pilot workspace: 131 notes acknowledged at 09:10 rewrote their
+    `updated_at`, and every pipeline whose last success predated 09:10 came
+    back as failing -- days after it had recovered."""
+    source, destination = _source(health=HealthLevel.HEALTHY, code=None), _destination()
+    recovered = _pipeline("Recovered", source, destination,
+                          failures=0, last_success=NOW - timedelta(hours=2))
+    note = _note(recovered.id, failed_ago=timedelta(days=8), touched_ago=timedelta(minutes=1))
+
+    issues = _issues([_row(recovered, pipeline_health=PipelineHealth.HEALTHY)],
+                     [], [source], [destination], notifications=[note])
+
+    assert issues == [], [i.title_code for i in issues]
+
+
+def test_a_failure_after_the_last_success_still_stands():
+    source, destination = _source(health=HealthLevel.HEALTHY, code=None), _destination()
+    pipeline = _pipeline("Flaky", source, destination,
+                         failures=0, last_success=NOW - timedelta(days=2))
+    note = _note(pipeline.id, failed_ago=timedelta(hours=1))
+
+    issues = _issues([_row(pipeline, pipeline_health=PipelineHealth.HEALTHY)],
+                     [], [source], [destination], notifications=[note])
+
+    assert [i.key for i in issues] == ["alert:run_failed"]
+
+
+def test_a_note_about_a_deleted_pipeline_does_not_stand_forever():
+    """It can never recover to clear itself, and it was counted in the
+    affected total with no name to show."""
+    gone = _note(uuid.uuid4(), failed_ago=timedelta(days=5))
+
+    assert _issues([], [], [], [], notifications=[gone]) == []
+
+
+def test_alerts_count_pipelines_not_notifications():
+    """Two notes about one pipeline were 'two pipelines', named twice."""
+    source, destination = _source(health=HealthLevel.HEALTHY, code=None), _destination()
+    broken = _pipeline("BPM 01", source, destination, failures=3, last_success=None)
+    notes = [_note(broken.id, failed_ago=timedelta(hours=h),
+                   kind=AlertEventType.CONSECUTIVE_FAILURES) for h in (1, 30)]
+
+    issues = _issues([_row(broken, pipeline_health=PipelineHealth.HEALTHY)],
+                     [], [source], [destination], notifications=notes)
+
+    card = next(i for i in issues if i.key == "alert:consecutive_failures")
+    assert card.title_vars == {"n": 1}
+    assert card.affected_total == 1
+    assert [a.name for a in card.affected] == ["BPM 01"]
+
+
+def test_a_critical_card_with_no_root_gets_a_sentence_that_does_not_need_one():
+    from types import SimpleNamespace
+    health = SimpleNamespace(issues=[SimpleNamespace(
+        severity="CRITICAL", root=None, title_code="health.alert.run_failed")])
+    status, code, variables = health_service._headline(health)
+    assert (status, code) == ("CRITICAL", "health.headline.criticalUnrooted")
+    assert "root" not in variables
