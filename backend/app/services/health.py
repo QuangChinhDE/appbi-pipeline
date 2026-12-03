@@ -27,7 +27,7 @@ from app.core.context import RequestContext
 from app.core.db import utcnow
 from app.models.enums import (
     AlertEventType, HealthLevel, NotificationStatus, PipelineHealth, PipelineStatus,
-    ResourceStatus, RunStatus, Severity,
+    ProductResourceType, ResourceStatus, RunStatus, Severity,
 )
 from app.models.integration import Destination, Pipeline, Source
 from app.models.ops import Notification
@@ -870,12 +870,18 @@ async def _issues(
         grouped[kind].append(note)
 
     for kind, notes in grouped.items():
-        latest = max(notes, key=lambda n: n.updated_at)
+        latest = max(notes, key=lambda n: n.last_seen_at or n.created_at)
         earliest = min(notes, key=lambda n: n.created_at)
-        affected = []
-        for note in notes[:NAMED_AFFECTED]:
+        # The titles say "{n} pipelines", so n counts what they are about, not
+        # how many notifications said so: two notes about one pipeline named
+        # it twice and called it two.
+        subjects = {note.resource_id or note.id for note in notes}
+        affected, named = [], set()
+        for note in notes:
             pipeline = by_id.get(note.resource_id) if note.resource_id else None
-            if pipeline is not None:
+            if pipeline is not None and pipeline.id not in named \
+                    and len(affected) < NAMED_AFFECTED:
+                named.add(pipeline.id)
                 affected.append(_ref("pipeline", pipeline.name, pipeline.id,
                                      f"/pipelines/{pipeline.id}?tab=status"))
         issues.append(HealthIssue(
@@ -884,13 +890,13 @@ async def _issues(
             else "WARNING",
             kind=kind,
             title_code=f"health.alert.{kind}",
-            title_vars={"n": len(notes)},
+            title_vars={"n": len(subjects)},
             impact_code="health.impact.pipelines" if affected else None,
-            impact_vars={"n": len(notes)} if affected else {},
+            impact_vars={"n": len(subjects)} if affected else {},
             affected=affected,
-            affected_total=len(notes),
+            affected_total=len(subjects),
             started_at=earliest.created_at,
-            last_seen_at=latest.updated_at,
+            last_seen_at=latest.last_seen_at or latest.created_at,
             occurrence_count=sum(n.occurrence_count for n in notes),
             action_code=latest.remediation_action,
             action_href="/alerts",
@@ -920,6 +926,12 @@ def _has_recovered(
     """
     pipeline = by_id.get(note.resource_id) if note.resource_id else None
     if pipeline is None:
+        # About a pipeline that is no longer here. Restricted ones were left
+        # out by the query, so this one was deleted: nothing about it can
+        # still be wrong, and it never recovers to clear itself. It used to
+        # stand forever, counted in "affected" with no name to show.
+        if note.resource_type is ProductResourceType.PIPELINE:
+            return True
         # Not about a pipeline -- an engine or destination notice has no
         # "recovered since" to check, so it stands until somebody resolves it.
         return False
@@ -927,8 +939,15 @@ def _has_recovered(
         return pipeline.id not in late
     if pipeline.consecutive_failures > 0:
         return False
+    # When the failure last happened -- `last_seen_at`, which only the alert
+    # engine writes (on the first occurrence and on every repeat it folds in).
+    # Not `updated_at`: acknowledging a note rewrites that, so acknowledging
+    # 131 notes at 09:10 made every pipeline whose last success was before
+    # 09:10 look broken again -- the button brought back what it was meant
+    # to put away.
+    occurred = note.last_seen_at or note.created_at
     last_success = pipeline.last_success_at
-    return bool(last_success and note.updated_at and last_success >= note.updated_at)
+    return bool(last_success and occurred and last_success >= occurred)
 
 def _root_of(
     root: tuple, sources: dict, destinations: dict, members: list,
@@ -1072,6 +1091,12 @@ def _headline(health: DataHealth) -> tuple[str, str | None, dict]:
     critical = [i for i in health.issues if i.severity == "CRITICAL"]
     if critical:
         worst = critical[0]
+        if worst.root is None:
+            # A grouped alert card has no single place to name; the sentence
+            # used to end "... a critical one on ."
+            return "CRITICAL", "health.headline.criticalUnrooted", {
+                "n": len(health.issues), "title_code": worst.title_code,
+            }
         return "CRITICAL", "health.headline.critical", {
             "n": len(health.issues),
             "title_code": worst.title_code,
