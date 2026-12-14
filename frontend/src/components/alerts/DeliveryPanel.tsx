@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Send, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Send, Trash2 } from 'lucide-react';
 
 import { opsApi } from '@/lib/api';
 import { qk } from '@/lib/queryKeys';
@@ -148,6 +148,7 @@ function ChannelsSection({
   const { t } = useI18n();
   const { can } = usePermissions();
   const [adding, setAdding] = React.useState(false);
+  const [editing, setEditing] = React.useState<NotificationChannel | null>(null);
 
   const del = useMutation({
     mutationFn: (id: string) => opsApi.deleteChannel(id),
@@ -168,6 +169,14 @@ function ChannelsSection({
     onSuccess: onChanged,
     onError: (caught) => toastError(caught),
   });
+
+  // One mutation instance serves every row, so `isPending` alone would spin the
+  // button on *every* channel at once -- which read as "nothing happened on the
+  // one I clicked". Gate the busy state on the id the mutation is actually
+  // running for.
+  const testingId = test.isPending ? test.variables : null;
+  const deletingId = del.isPending ? del.variables : null;
+  const togglingId = toggle.isPending ? toggle.variables?.ch.id : null;
 
   return (
     <section>
@@ -216,20 +225,27 @@ function ChannelsSection({
                 </div>
                 <div className="flex flex-shrink-0 items-center gap-2">
                   {can('alerts', 'operate') && (
-                    <Button size="xs" variant="ghost" loading={test.isPending}
+                    <Button size="xs" variant="ghost" loading={testingId === ch.id}
                             onClick={() => test.mutate(ch.id)}>
                       {t('alerts.delivery.test')}
                     </Button>
                   )}
+                  {can('alerts', 'edit') && (
+                    <Button size="xs" variant="ghost"
+                            onClick={() => setEditing(ch)}
+                            aria-label={t('common.edit')}>
+                      <Pencil className="h-3.5 w-3.5 text-text-tertiary" />
+                    </Button>
+                  )}
                   <Toggle
                     checked={ch.enabled}
-                    disabled={!can('alerts', 'edit') || toggle.isPending}
+                    disabled={!can('alerts', 'edit') || togglingId === ch.id}
                     onChange={(enabled) => toggle.mutate({ ch, enabled })}
                     hideLabel
                     label={ch.name}
                   />
                   {can('alerts', 'delete') && (
-                    <Button size="xs" variant="ghost" loading={del.isPending}
+                    <Button size="xs" variant="ghost" loading={deletingId === ch.id}
                             onClick={() => del.mutate(ch.id)}
                             aria-label={t('common.delete')}>
                       <Trash2 className="h-3.5 w-3.5 text-text-tertiary" />
@@ -243,26 +259,46 @@ function ChannelsSection({
       )}
 
       {adding && <ChannelForm onClose={() => setAdding(false)} onSaved={onChanged} />}
+      {editing && (
+        <ChannelForm channel={editing} onClose={() => setEditing(null)} onSaved={onChanged} />
+      )}
     </section>
   );
 }
 
-function ChannelForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+function ChannelForm({
+  channel, onClose, onSaved,
+}: {
+  channel?: NotificationChannel;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const { t } = useI18n();
+  const isEdit = channel != null;
   const [form, setForm] = React.useState<NotificationChannelWrite>({
-    name: '', url: '', min_severity: 'ERROR', send_recovery: true, enabled: true,
+    name: channel?.name ?? '',
+    // The URL is a secret and is never echoed back, so on edit it starts blank
+    // and an empty value means "keep the stored one".
+    url: '',
+    min_severity: channel?.min_severity ?? 'ERROR',
+    send_recovery: channel?.send_recovery ?? true,
+    enabled: channel?.enabled ?? true,
   });
 
-  const create = useMutation({
-    mutationFn: (body: NotificationChannelWrite) => opsApi.createChannel(body),
+  const save = useMutation({
+    mutationFn: (body: NotificationChannelWrite) =>
+      isEdit ? opsApi.updateChannel(channel!.id, body) : opsApi.createChannel(body),
     onSuccess: () => { toastSuccess(t('alerts.delivery.channelSaved')); onSaved(); onClose(); },
     onError: (caught) => toastError(caught),
   });
 
-  const valid = form.name.trim().length > 0 && (form.url ?? '').trim().length > 0;
+  // On create the URL is required; on edit it is optional (blank keeps it).
+  const valid = form.name.trim().length > 0
+    && (isEdit || (form.url ?? '').trim().length > 0);
 
   return (
-    <Modal open onClose={onClose} title={t('alerts.delivery.addWebhook')}>
+    <Modal open onClose={onClose}
+           title={isEdit ? t('alerts.delivery.editWebhook') : t('alerts.delivery.addWebhook')}>
       <div className="space-y-4">
         <div>
           <Label htmlFor="ch-name" required>{t('alerts.delivery.name')}</Label>
@@ -270,9 +306,12 @@ function ChannelForm({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
                  onChange={(e) => setForm({ ...form, name: e.target.value })} />
         </div>
         <div>
-          <Label htmlFor="ch-url" required>{t('alerts.delivery.url')}</Label>
+          <Label htmlFor="ch-url" required={!isEdit}>{t('alerts.delivery.url')}</Label>
           <Input id="ch-url" value={form.url ?? ''} placeholder="https://platform.base.vn/webhook/…"
                  onChange={(e) => setForm({ ...form, url: e.target.value })} />
+          {isEdit && (
+            <p className="mt-1 text-tiny text-text-tertiary">{t('alerts.delivery.urlKeep')}</p>
+          )}
         </div>
         <div>
           <Label htmlFor="ch-sev">{t('alerts.delivery.minSeverity')}</Label>
@@ -290,9 +329,9 @@ function ChannelForm({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
         />
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="ghost" onClick={onClose}>{t('alerts.delivery.cancel')}</Button>
-          <Button variant="primary" disabled={!valid} loading={create.isPending}
-                  onClick={() => create.mutate(form)}>
-            {t('alerts.delivery.add')}
+          <Button variant="primary" disabled={!valid} loading={save.isPending}
+                  onClick={() => save.mutate(form)}>
+            {isEdit ? t('alerts.delivery.save') : t('alerts.delivery.add')}
           </Button>
         </div>
       </div>
