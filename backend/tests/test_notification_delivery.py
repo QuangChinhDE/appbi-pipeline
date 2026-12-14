@@ -218,6 +218,30 @@ def test_delivery_retries_and_is_isolated():
     assert channel.last_error is not None
 
 
+def test_delivery_error_never_leaks_the_webhook_url():
+    # httpx bakes the full request URL (which carries the secret token) into
+    # str(HTTPStatusError). flush must sanitize that before storing last_error,
+    # which is persisted and returned to the UI. Regression for the credential
+    # leak on the worker path (send_test's path was already covered).
+    import httpx
+
+    async def rejects(url, body):
+        request = httpx.Request("POST", url)
+        response = httpx.Response(404, request=request)
+        response.raise_for_status()
+
+    channel = _channel()
+    note = _note(severity=Severity.CRITICAL)
+    sess = _FakeSession([channel], [note])
+    delivered = asyncio.run(delivery.flush(sess, poster=rejects, resolve_url=_const_url))
+    assert delivered == 0
+    assert channel.last_error is not None
+    assert "SECRET-TOKEN" not in channel.last_error
+    assert URL not in channel.last_error
+    assert "platform.base.vn" not in channel.last_error
+    assert "404" in channel.last_error
+
+
 def test_send_test_maps_http_error_to_a_clean_envelope(monkeypatch):
     # A webhook that answers 404 is a wrong URL, not a server fault: send_test
     # must surface a WEBHOOK_TEST_FAILED AppError (shown localized) rather than

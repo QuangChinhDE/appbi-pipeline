@@ -343,12 +343,32 @@ async def _remember_base_url(session: AsyncSession, ctx: RequestContext) -> None
         workspace.app_base_url = ctx.base_url
 
 
+def _validate_webhook_url(url: str) -> None:
+    """Reject a webhook URL that is not a plain http(s) endpoint.
+
+    The worker POSTs this URL server-side, so it is a server-side request
+    primitive handed to an ALERTS operator. We do not block private/link-local
+    hosts -- a self-hosted Base Chat is a legitimate internal target -- but we do
+    confine the scheme to http/https so it can never be a file://, gopher:// or
+    other non-HTTP scheme, and require a host so it is a real endpoint.
+    """
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValidationError(
+            "A webhook URL must be an http or https endpoint.",
+            code="NOTIFICATION_CHANNEL_URL_INVALID",
+        )
+
+
 async def create_channel(
     session: AsyncSession, ctx: RequestContext, payload
 ) -> NotificationChannel:
     ctx.require(Module.ALERTS, Action.CREATE)
     if not payload.url:
         raise ValidationError("A webhook URL is required.", code="NOTIFICATION_CHANNEL_URL_REQUIRED")
+    _validate_webhook_url(payload.url)
     ref = await secret_store.write(session, ctx.workspace_id, {"url": payload.url})
     channel = NotificationChannel(
         workspace_id=ctx.workspace_id, name=payload.name,
@@ -376,6 +396,7 @@ async def update_channel(
     # The URL is only present when the operator is changing it; absent means
     # keep the stored one, so the form never has to echo a secret back.
     if payload.url:
+        _validate_webhook_url(payload.url)
         await secret_store.write(session, ctx.workspace_id, {"url": payload.url},
                                  ref=channel.secret_ref)
     channel.name = payload.name

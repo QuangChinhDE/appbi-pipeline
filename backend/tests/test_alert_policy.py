@@ -150,3 +150,17 @@ def test_classify_maps_categories_to_classes():
     assert alerts.classify(ErrorCategory.SCHEMA) is AlertClass.SCHEMA
     assert alerts.classify(ErrorCategory.RATE_LIMIT) is AlertClass.TRANSIENT
     assert alerts.classify(None) is AlertClass.TRANSIENT
+
+
+def test_webhook_url_must_be_http_or_https():
+    # The worker POSTs this URL server-side, so a non-HTTP scheme would be a
+    # server-side request primitive. Confine it to http/https with a host.
+    import pytest
+
+    from app.core.errors import ValidationError
+
+    alerts._validate_webhook_url("https://platform.base.vn/webhook/incoming/t/send")
+    alerts._validate_webhook_url("http://base-chat.internal:8080/hook")  # self-hosted
+    for bad in ("file:///etc/passwd", "gopher://x/1", "ftp://host/f", "notaurl", ""):
+        with pytest.raises(ValidationError):
+            alerts._validate_webhook_url(bad)

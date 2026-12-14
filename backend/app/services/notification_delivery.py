@@ -258,6 +258,26 @@ async def _http_post(url: str, body: dict) -> None:
         response.raise_for_status()
 
 
+def _safe_delivery_error(exc: Exception) -> str:
+    """A credential-safe one-line reason for a failed delivery.
+
+    `str(exc)` on an httpx error contains the request URL -- which is the secret
+    webhook token -- and this string is persisted to `last_error` and shown in
+    the UI, so it must never be used directly. Only the HTTP status (not a URL)
+    and our own already-safe messages are surfaced.
+    """
+    import httpx
+
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"The webhook returned HTTP {exc.response.status_code}."
+    if isinstance(exc, httpx.RequestError):
+        return "Could not reach the webhook endpoint."
+    if isinstance(exc, ValueError):
+        # Raised by this module (e.g. "channel has no endpoint URL"); no URL in it.
+        return str(exc)[:500]
+    return type(exc).__name__
+
+
 async def flush(
     session: AsyncSession,
     *,
@@ -321,9 +341,12 @@ async def flush(
                     channel.last_error = None
                     sent = True
                 except Exception as exc:  # noqa: BLE001 - one channel must not break another
-                    channel.last_error = str(exc)[:500]
-                    # The URL is a secret: log the channel id, never the URL or
-                    # the exception verbatim if it could echo the endpoint.
+                    # The URL is a secret. httpx bakes the full request URL --
+                    # token and all -- into str(HTTPStatusError) and into most
+                    # transport errors, and last_error is persisted and returned
+                    # verbatim to the UI. So store a sanitized string, never
+                    # str(exc), the same way send_test classifies its failures.
+                    channel.last_error = _safe_delivery_error(exc)
                     log_event(logger, logging.WARNING, "notification.delivery_failed",
                               channel_id=str(channel.id), error=type(exc).__name__)
             if sent:
