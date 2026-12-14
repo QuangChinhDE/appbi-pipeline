@@ -21,10 +21,11 @@ from typing import Awaitable, Callable
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.db import utcnow
 from app.core.logging import log_event
 from app.core.secrets import secret_store
-from app.models.enums import AlertEventType, NotificationStatus, Severity
+from app.models.enums import AlertEventType, NotificationStatus, ProductResourceType, Severity
 from app.models.ops import Notification, NotificationChannel
 
 logger = logging.getLogger(__name__)
@@ -48,12 +49,42 @@ Poster = Callable[[str, dict], Awaitable[None]]
 UrlResolver = Callable[[NotificationChannel], Awaitable[str]]
 
 
+# Where a notification's "Open …" button points, by the resource it names.
+# `{tab}` kept empty where a screen has no meaningful default tab.
+_RESOURCE_LINK = {
+    ProductResourceType.PIPELINE: ("pipelines", "?tab=status", "Open pipeline"),
+    ProductResourceType.SOURCE: ("sources", "?tab=overview", "Open source"),
+    ProductResourceType.DESTINATION: ("destinations", "", "Open destination"),
+}
+
+
+def _deep_link(note: Notification) -> tuple[str, str] | None:
+    """A (url, label) into the app for the resource this notification names.
+
+    Built from `frontend_base_url`, the same base the OAuth redirect uses, so a
+    deployment that sets a public host gets working links and localhost is the
+    honest default otherwise. Returns None when there is nothing to point at.
+    """
+    base = settings.frontend_base_url.rstrip("/")
+    ws = note.workspace_id
+    link = _RESOURCE_LINK.get(note.resource_type) if note.resource_type else None
+    if link and note.resource_id:
+        segment, query, label = link
+        return f"{base}/workspaces/{ws}/{segment}/{note.resource_id}{query}", label
+    if note.run_id:
+        return f"{base}/workspaces/{ws}/runs/{note.run_id}?tab=summary", "View the run"
+    return None
+
+
 def build_payload(note: Notification) -> dict:
     """A Base Chat block message built from a notification.
 
     Mirrors the Slack-style block body Base Chat accepts: a header, a section
-    with the detail, and a context line. Only text already shown in-app is
-    included -- never a credential or connection string.
+    with the detail, a context line, and -- when the notification names a
+    resource -- an actions block with a button that deep-links into the app so
+    an operator can jump straight to the failing pipeline. Base Chat requires a
+    button to carry an `action_id`. Only text already shown in-app is included,
+    never a credential or connection string.
     """
     emoji = _SEVERITY_EMOJI.get(note.severity, "•")
     header = f"{emoji} {note.title}"
@@ -72,6 +103,19 @@ def build_payload(note: Notification) -> dict:
         "type": "context",
         "elements": [{"type": "plain_text", "text": context}],
     })
+    link = _deep_link(note)
+    if link is not None:
+        url, label = link
+        blocks.append({
+            "type": "actions",
+            "elements": [{
+                "type": "button",
+                "action_id": "open_resource",
+                "text": {"type": "plain_text", "text": f"{label} →"},
+                "url": url,
+                "style": "primary",
+            }],
+        })
     return {"text": note.title, "blocks": blocks}
 
 

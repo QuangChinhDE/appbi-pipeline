@@ -81,8 +81,29 @@ def test_webhook_payload_shape():
     kinds = [b["type"] for b in body["blocks"]]
     assert kinds[0] == "header"
     assert "section" in kinds
-    assert kinds[-1] == "context"
+    assert "context" in kinds
     assert body["blocks"][0]["text"]["text"].startswith("🔴")
+
+
+def test_payload_carries_a_deep_link_button():
+    # A notification naming a pipeline gets an actions button that links to it,
+    # with the action_id Base Chat requires.
+    body = delivery.build_payload(_note())
+    actions = [b for b in body["blocks"] if b["type"] == "actions"]
+    assert len(actions) == 1
+    button = actions[0]["elements"][0]
+    assert button["type"] == "button"
+    assert button["action_id"]
+    assert "/pipelines/" in button["url"]
+
+
+def test_payload_without_a_resource_has_no_button():
+    note = _note()
+    note.resource_type = None
+    note.resource_id = None
+    note.run_id = None
+    body = delivery.build_payload(note)
+    assert all(b["type"] != "actions" for b in body["blocks"])
 
 
 def test_delivery_respects_min_severity():
