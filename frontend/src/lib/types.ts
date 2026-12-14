@@ -185,6 +185,9 @@ export interface JsonSchema {
   oneOf?: JsonSchema[];
   airbyte_secret?: boolean;
   airbyte_advanced?: boolean;
+  /** Airbyte hides these from the form; they are provided another way (OAuth,
+   *  or a oneOf duplicate). Rendering one shows a decoy field. */
+  airbyte_hidden?: boolean;
   order?: number;
   deprecated?: boolean;
   [key: string]: unknown;

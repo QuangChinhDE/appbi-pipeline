@@ -263,7 +263,7 @@ function OneOfField({ name, schema, value, onChange, required, path, secretsConf
 
   const branch = branches[activeIndex];
   const extraProps = Object.entries(branch?.properties ?? {}).filter(
-    ([key]) => key !== discriminator,
+    ([key, prop]) => key !== discriminator && !prop.airbyte_hidden,
   );
 
   return (
@@ -398,7 +398,9 @@ export function SchemaField(props: FieldProps & { secretsConfigured?: Record<str
           {schema.title ?? name}
         </p>
         <div className="space-y-3">
-          {Object.entries(schema.properties).map(([key, prop]) => (
+          {Object.entries(schema.properties).filter(
+            ([, prop]) => !prop.airbyte_hidden,
+          ).map(([key, prop]) => (
             <SchemaField
               key={key}
               name={key}
@@ -530,6 +532,9 @@ export function validateAgainstSpec(
 ): Record<string, string> {
   const errors: Record<string, string> = {};
   for (const key of spec.required ?? []) {
+    // A hidden field is not on the form, so it cannot be "still needed": its
+    // value comes from a default or OAuth, and the server validates it anyway.
+    if (spec.properties?.[key]?.airbyte_hidden) continue;
     const value = values[key];
     // A stored secret is not in `values` and never will be -- the server does
     // not send credentials back. Counting it as missing made the settings tab
@@ -635,7 +640,18 @@ export function DynamicConnectorForm({
   const [showAdvanced, setShowAdvanced] = React.useState(false);
   const spec = React.useMemo(() => localizeSpec(rawSpec, locale), [rawSpec, locale]);
 
-  const entries = Object.entries(spec.properties ?? {});
+  // `airbyte_hidden` fields are not for the form. Airbyte's own UI hides them,
+  // and they are usually a legacy duplicate of a field the connector really
+  // reads: facebook-marketing carries a top-level `access_token` beside the
+  // `credentials` oneOf that actually holds the token. Rendered, that decoy
+  // showed an empty "Access Token" box that captured a pilot user's new token
+  // into a dead path -- saved as a secret the Service auth branch never reads,
+  // so every sync kept failing on the old one. A hidden field keeps whatever
+  // value `actor.configuration` already held (it stays in `values`); it is
+  // only taken off the screen.
+  const entries = Object.entries(spec.properties ?? {}).filter(
+    ([, prop]) => !prop.airbyte_hidden,
+  );
   const basic = entries.filter(([, prop]) => !prop.airbyte_advanced).sort(
     (a, b) => orderOf(a[1]) - orderOf(b[1]),
   );
