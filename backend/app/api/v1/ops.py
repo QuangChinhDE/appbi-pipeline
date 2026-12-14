@@ -25,9 +25,10 @@ from app.models.integration import Pipeline
 from app.models.ops import AuditEvent
 from app.schemas.common import Acknowledged, PageInfo, Paginated
 from app.schemas.domain import (
-    AlertRuleView, AlertRuleWrite, AuditEventView, ConnectorDetail, ConnectorView,
-    EngineReconcileItem, EngineReconcileView, EngineStatusView, MonitoringPipelineRow,
-    MonitoringResponse, NotificationView, OverviewKpis, OverviewResponse, RunView,
+    AlertPolicyView, AlertPolicyWrite, AlertRuleView, AlertRuleWrite, AuditEventView,
+    ConnectorDetail, ConnectorView, EngineReconcileItem, EngineReconcileView, EngineStatusView,
+    MonitoringPipelineRow, MonitoringResponse, NotificationChannelView, NotificationChannelWrite,
+    NotificationView, OverviewKpis, OverviewResponse, RunView,
 )
 from app.services import (
     alerts as alert_service, audit, catalog, health as health_service, monitoring,
@@ -226,6 +227,61 @@ async def delete_rule(rule_id: uuid.UUID, session: SessionDep, ctx: CtxDep) -> R
     await alert_service.delete_rule(session, ctx, rule_id)
     await session.commit()
     return Response(status_code=204)
+
+
+@router.get("/alerts/policies", response_model=list[AlertPolicyView])
+async def list_policies(session: SessionDep, ctx: CtxDep) -> list[AlertPolicyView]:
+    return [AlertPolicyView.model_validate(p)
+            for p in await alert_service.list_policies(session, ctx)]
+
+
+@router.put("/alerts/policies/{alert_class}", response_model=AlertPolicyView)
+async def set_policy(
+    alert_class: str, payload: AlertPolicyWrite, session: SessionDep, ctx: CtxDep
+) -> AlertPolicyView:
+    policy = await alert_service.set_policy(session, ctx, alert_class, payload)
+    await session.commit()
+    return AlertPolicyView.model_validate(policy)
+
+
+@router.get("/alerts/channels", response_model=list[NotificationChannelView])
+async def list_channels(session: SessionDep, ctx: CtxDep) -> list[NotificationChannelView]:
+    return [NotificationChannelView.model_validate(c)
+            for c in await alert_service.list_channels(session, ctx)]
+
+
+@router.post("/alerts/channels", response_model=NotificationChannelView, status_code=201)
+async def create_channel(
+    payload: NotificationChannelWrite, session: SessionDep, ctx: CtxDep
+) -> NotificationChannelView:
+    channel = await alert_service.create_channel(session, ctx, payload)
+    await session.commit()
+    return NotificationChannelView.model_validate(channel)
+
+
+@router.patch("/alerts/channels/{channel_id}", response_model=NotificationChannelView)
+async def update_channel(
+    channel_id: uuid.UUID, payload: NotificationChannelWrite, session: SessionDep, ctx: CtxDep
+) -> NotificationChannelView:
+    channel = await alert_service.update_channel(session, ctx, channel_id, payload)
+    await session.commit()
+    return NotificationChannelView.model_validate(channel)
+
+
+@router.delete("/alerts/channels/{channel_id}", status_code=204)
+async def delete_channel(channel_id: uuid.UUID, session: SessionDep, ctx: CtxDep) -> Response:
+    await alert_service.delete_channel(session, ctx, channel_id)
+    await session.commit()
+    return Response(status_code=204)
+
+
+@router.post("/alerts/channels/{channel_id}/test", response_model=Acknowledged)
+async def test_channel(channel_id: uuid.UUID, session: SessionDep, ctx: CtxDep) -> Acknowledged:
+    await alert_service.test_channel(session, ctx, channel_id)
+    # test_channel records last_delivery_at on success; persist it. On failure it
+    # raises before reaching here, so nothing is committed.
+    await session.commit()
+    return Acknowledged(message="Sent a test message.")
 
 
 @router.get("/alerts/notifications", response_model=list[NotificationView])

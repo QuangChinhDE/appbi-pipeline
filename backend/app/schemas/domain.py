@@ -983,6 +983,40 @@ class NotificationView(ORMModel):
     status: str
     created_at: datetime
     last_seen_at: datetime | None = None
+    delivered_at: datetime | None = None
+
+
+class AlertPolicyView(ORMModel):
+    alert_class: str
+    delivery_mode: str
+    enabled: bool
+
+
+class AlertPolicyWrite(BaseModel):
+    delivery_mode: Literal["IMMEDIATE", "CONFIRM", "OFF"]
+    enabled: bool = True
+
+
+class NotificationChannelView(ORMModel):
+    id: uuid.UUID
+    name: str
+    kind: str
+    min_severity: str
+    send_recovery: bool
+    enabled: bool
+    last_delivery_at: datetime | None = None
+    last_error: str | None = None
+    created_at: datetime
+
+
+class NotificationChannelWrite(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    # Optional on update (absent = keep the stored URL); required in practice on
+    # create, enforced by the service. Never echoed back in any response.
+    url: str | None = Field(default=None, max_length=2000)
+    min_severity: Literal["INFO", "WARNING", "ERROR", "CRITICAL"] = "ERROR"
+    send_recovery: bool = True
+    enabled: bool = True
 
 
 class AuditEventView(ORMModel):

@@ -181,11 +181,42 @@ class AlertEventType(str, Enum):
     SCHEMA_BREAKING_CHANGE = "SCHEMA_BREAKING_CHANGE"
     FRESHNESS_BREACH = "FRESHNESS_BREACH"
     ENGINE_DEGRADED = "ENGINE_DEGRADED"
+    # Emitted when a previously-alerting resource recovers on its own, so a
+    # delivered alert can be followed by a "recovered" message (section 19).
+    RECOVERED = "RECOVERED"
 
 
 class AlertChannel(str, Enum):
     IN_APP = "IN_APP"
     EMAIL = "EMAIL"
+    WEBHOOK = "WEBHOOK"
+
+
+class AlertClass(str, Enum):
+    """User-facing grouping of ErrorCategory for a legible delivery policy.
+
+    Sixteen error categories are too many knobs for an operator; they collapse
+    into these buckets, each carrying one default mechanism. The mapping lives
+    in ``app.services.alerts.classify``.
+    """
+
+    TRANSIENT = "TRANSIENT"        # network, rate-limit, timeout, engine, unknown
+    CREDENTIAL = "CREDENTIAL"      # source/destination authentication
+    CONFIG = "CONFIG"             # configuration, permission, validation, not-found
+    SCHEMA = "SCHEMA"             # breaking source-structure change
+    DESTINATION = "DESTINATION"    # destination write failure
+    QUOTA = "QUOTA"               # quota / limit exceeded
+
+
+class DeliveryMode(str, Enum):
+    """How soon a failure of a given class becomes an alert."""
+
+    IMMEDIATE = "IMMEDIATE"   # raise on the first failure
+    CONFIRM = "CONFIRM"       # raise only once a second consecutive run also fails
+    OFF = "OFF"               # never raise for this class
+
+
+class NotificationChannelKind(str, Enum):
     WEBHOOK = "WEBHOOK"
 
 

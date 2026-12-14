@@ -32,7 +32,10 @@ from app.models.integration import (
 )
 from app.models.oauth import OAuthGrant
 from app.models.outbox import EngineOperation, EngineOperationState
-from app.models.ops import AlertRule, AuditEvent, Notification, Operation, SecretRecord
+from app.models.ops import (
+    AlertRule, AuditEvent, Notification, NotificationChannel, NotificationPolicy, Operation,
+    SecretRecord,
+)
 from app.models.run import PipelineRun, RunAttempt
 # Transform's own tables live in `app.transforms.models`, next to the code that
 # owns them -- the module was rebuilt around dbt project files and its schema
@@ -49,7 +52,8 @@ __all__ = [
     "AlertRule", "AuditEvent", "BuilderAIChangeSet", "BuilderAIMessage", "BuilderAIPlan",
     "BuilderAISession", "BuilderAISource", "BuilderAIToolEvent", "BuilderProject",
     "BuilderTestRun", "BuilderTestSession", "ConnectorDefinition", "Destination", "EngineInstance",
-    "EngineMapping", "Membership", "Notification", "Operation", "Pipeline", "PipelineRun",
+    "EngineMapping", "Membership", "Notification", "NotificationChannel",
+    "NotificationPolicy", "Operation", "Pipeline", "PipelineRun",
     "PipelineStream", "PipelineStreamStat", "RunAttempt", "SchemaSnapshot", "SecretRecord",
     "Source", "User", "Workspace",
     "Organization", "Project", "ResourceGrant", "Team", "TeamMember",

@@ -55,6 +55,23 @@ async def current_user(
 UserDep = Annotated[User, Depends(current_user)]
 
 
+def _external_base_url(request: Request) -> str | None:
+    """The scheme + host the browser used, honouring a reverse proxy.
+
+    Behind a proxy that forwards to a public domain, `request.url` is the
+    internal address; `X-Forwarded-Proto`/`X-Forwarded-Host` carry the real one.
+    Returns e.g. `http://localhost:8080` locally or `https://app.example.com`
+    when forwarded -- whatever the operator actually typed in their browser.
+    """
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host")
+    if not host:
+        return None
+    # A forwarded host may list several hops; the first is the client-facing one.
+    host = host.split(",")[0].strip()
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme).split(",")[0].strip()
+    return f"{proto}://{host}"
+
+
 async def request_context(
     request: Request,
     session: SessionDep,
@@ -151,6 +168,7 @@ async def request_context(
         ip_address=request.client.host if request.client else None,
         user_agent=request.headers.get("user-agent"),
         timezone=workspace.timezone,
+        base_url=_external_base_url(request),
         workspace_settings={
             "allow_save_without_test": workspace.allow_save_without_test,
             "auto_accept_additive_schema": workspace.auto_accept_additive_schema,
