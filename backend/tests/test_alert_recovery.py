@@ -115,3 +115,89 @@ def test_recovery_ignores_a_non_success_run():
     sess = _FakeSession(pipe, [_open_note(pipe, delivered=True)])
     result = asyncio.run(alerts.evaluate_recovery(sess, run))
     assert result is None
+
+
+class _SiblingSession:
+    """Answers the sibling-health queries evaluate_recovery now makes."""
+
+    def __init__(self, pipeline, open_notes, siblings, failing_ids):
+        self.pipeline = pipeline
+        self.open_notes = open_notes
+        self.siblings = siblings
+        self.failing_ids = failing_ids
+        self.added = []
+
+    async def get(self, model, pk):
+        return self.pipeline if model is Pipeline else None
+
+    async def scalar(self, stmt):
+        return None
+
+    async def scalars(self, stmt):
+        s = str(stmt)
+        if "pipelines" in s:                       # select(Pipeline) siblings
+            return _Scalars(self.siblings)
+        if "notifications.id" in s:                # select(Notification) full row
+            return _Scalars(self.open_notes)
+        if "notifications.resource_id" in s:       # select(Notification.resource_id)
+            return _Scalars(self.failing_ids)
+        return _Scalars([])
+
+    def add(self, obj):
+        self.added.append(obj)
+
+    async def flush(self):
+        pass
+
+
+def _shared_dest_note(pipeline, *, delivered):
+    # A DESTINATION_ERROR alert is keyed by the shared destination id.
+    return Notification(
+        id=uuid.uuid4(), workspace_id=WS, event_type=AlertEventType.DESTINATION_ERROR,
+        severity=Severity.ERROR, title="Destination write failed", dedup_key="d",
+        resource_type=ProductResourceType.DESTINATION, resource_id=pipeline.destination_id,
+        status=NotificationStatus.NEW,
+        delivered_at=NOW if delivered else None,
+    )
+
+
+def test_shared_resource_alert_held_while_a_sibling_still_fails():
+    # Pipeline A succeeds, but sibling B shares A's destination and is still
+    # failing. The shared destination alert must NOT be resolved -- telling the
+    # operator the destination recovered would be false while B still breaks.
+    pipe = _pipeline()
+    sibling = Pipeline(id=uuid.uuid4(), workspace_id=WS, name="Invoices",
+                       source_id=uuid.uuid4(), destination_id=pipe.destination_id,
+                       consecutive_failures=3)
+    note = _shared_dest_note(pipe, delivered=True)
+    sess = _SiblingSession(pipe, [note], [sibling], [sibling.id])
+    result = asyncio.run(alerts.evaluate_recovery(sess, _success_run(pipe)))
+    assert note.status is NotificationStatus.NEW          # held open
+    assert result is None                                  # no false "recovered"
+
+
+def test_shared_resource_alert_resolves_when_siblings_are_healthy():
+    # Same shape, but sibling B has no open alert: the shared alert resolves and
+    # a recovered follow-up goes out.
+    pipe = _pipeline()
+    sibling = Pipeline(id=uuid.uuid4(), workspace_id=WS, name="Invoices",
+                       source_id=uuid.uuid4(), destination_id=pipe.destination_id,
+                       consecutive_failures=0)
+    note = _shared_dest_note(pipe, delivered=True)
+    sess = _SiblingSession(pipe, [note], [sibling], [])   # no failing siblings
+    result = asyncio.run(alerts.evaluate_recovery(sess, _success_run(pipe)))
+    assert note.status is NotificationStatus.RESOLVED
+    assert result is not None and result.event_type is AlertEventType.RECOVERED
+
+
+def test_own_pipeline_alert_resolves_even_if_a_sibling_fails():
+    # A failing sibling holds back only the shared resource; the pipeline's own
+    # alert still resolves on its success.
+    pipe = _pipeline()
+    sibling = Pipeline(id=uuid.uuid4(), workspace_id=WS, name="Invoices",
+                       source_id=uuid.uuid4(), destination_id=pipe.destination_id,
+                       consecutive_failures=3)
+    own = _open_note(pipe, delivered=False)               # resource_id == pipe.id
+    sess = _SiblingSession(pipe, [own], [sibling], [sibling.id])
+    asyncio.run(alerts.evaluate_recovery(sess, _success_run(pipe)))
+    assert own.status is NotificationStatus.RESOLVED

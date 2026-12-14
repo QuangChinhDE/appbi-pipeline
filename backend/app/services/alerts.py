@@ -6,7 +6,7 @@ import logging
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.context import RequestContext
@@ -616,16 +616,63 @@ async def evaluate_run(session: AsyncSession, run: PipelineRun) -> list[Notifica
     return created
 
 
+async def _resources_with_failing_siblings(
+    session: AsyncSession, workspace_id: uuid.UUID, pipeline: Pipeline
+) -> set[uuid.UUID]:
+    """Source/destination ids that another pipeline is still alerting on.
+
+    A shared resource is "still broken" if a *different* pipeline that uses the
+    same source or destination currently has an open (NEW/ACKNOWLEDGED) alert of
+    its own. Those resources' alerts must not be resolved by this pipeline's
+    success.
+    """
+    conds = []
+    if pipeline.source_id is not None:
+        conds.append(Pipeline.source_id == pipeline.source_id)
+    if pipeline.destination_id is not None:
+        conds.append(Pipeline.destination_id == pipeline.destination_id)
+    if not conds:
+        return set()
+    siblings = list((await session.scalars(
+        select(Pipeline).where(
+            Pipeline.workspace_id == workspace_id,
+            Pipeline.id != pipeline.id,
+            or_(*conds),
+        )
+    )).all())
+    if not siblings:
+        return set()
+    failing_pipeline_ids = set((await session.scalars(
+        select(Notification.resource_id).where(
+            Notification.workspace_id == workspace_id,
+            Notification.status.in_((NotificationStatus.NEW, NotificationStatus.ACKNOWLEDGED)),
+            Notification.event_type != AlertEventType.RECOVERED,
+            Notification.resource_type == ProductResourceType.PIPELINE,
+            Notification.resource_id.in_([p.id for p in siblings]),
+        )
+    )).all())
+    still_broken: set[uuid.UUID] = set()
+    for sibling in siblings:
+        if sibling.id in failing_pipeline_ids:
+            if sibling.source_id is not None:
+                still_broken.add(sibling.source_id)
+            if sibling.destination_id is not None:
+                still_broken.add(sibling.destination_id)
+    return still_broken
+
+
 async def evaluate_recovery(session: AsyncSession, run: PipelineRun) -> Notification | None:
     """Called by the worker when a run succeeds: close the loop on a prior alert.
 
     A notification is a statement about *now*, so a resource that has recovered
-    should not leave an open alert sitting until a human acknowledges it. Every
-    open notification naming this pipeline (or its source/destination) is
-    resolved. If any of them had actually been delivered to an external channel,
-    one RECOVERED notification is emitted so the channel gets a "✅ recovered"
-    follow-up; an alert that only ever lived in-app resolves silently, because
-    there is no outside reader to reassure.
+    should not leave an open alert sitting until a human acknowledges it. Open
+    notifications naming this pipeline are resolved; a shared source/destination
+    alert is resolved too, unless a sibling pipeline on that same resource is
+    still failing (see `_resources_with_failing_siblings`). If any resolved
+    alert had actually been delivered to an external channel, one RECOVERED
+    notification is emitted so the channel gets a "✅ recovered" follow-up; an
+    alert that only ever lived in-app resolves silently, because there is no
+    outside reader to reassure.
     """
     if run.status is not RunStatus.SUCCEEDED:
         return None
@@ -646,8 +693,24 @@ async def evaluate_recovery(session: AsyncSession, run: PipelineRun) -> Notifica
     if not open_notes:
         return None
 
-    any_delivered = any(note.delivered_at is not None for note in open_notes)
-    for note in open_notes:
+    # A source/destination is shared across pipelines, and a SOURCE_AUTH_ERROR /
+    # DESTINATION_ERROR alert is keyed by that shared resource id. So this run
+    # succeeding does not by itself mean the resource is healthy for everyone --
+    # a sibling pipeline on the same source/destination may still be failing.
+    # Resolving (and "recovered"-webhooking) the shared alert then would tell the
+    # operator a still-true problem is over. Hold back a shared-resource alert
+    # while any sibling that uses that resource still has an open alert; the
+    # pipeline's own alerts always resolve.
+    still_broken = await _resources_with_failing_siblings(session, run.workspace_id, pipeline)
+    to_resolve = [
+        note for note in open_notes
+        if note.resource_id == pipeline.id or note.resource_id not in still_broken
+    ]
+    if not to_resolve:
+        return None
+
+    any_delivered = any(note.delivered_at is not None for note in to_resolve)
+    for note in to_resolve:
         note.status = NotificationStatus.RESOLVED
     await session.flush()
 
