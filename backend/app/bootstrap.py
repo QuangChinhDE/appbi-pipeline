@@ -490,6 +490,8 @@ async def _seed_demo(session, engine_instance) -> None:
     await session.flush()
     await alerts.ensure_default_rules(session, workspace.id)
     await alerts.ensure_default_rules(session, other.id)
+    await alerts.ensure_default_policies(session, workspace.id)
+    await alerts.ensure_default_policies(session, other.id)
     log_event(logger, logging.INFO, "bootstrap.seed_complete",
               mode="demo", workspace=str(workspace.id), admin=admin.email)
 
@@ -575,6 +577,7 @@ async def _bootstrap_admin(session, engine_instance) -> None:
 
     await session.flush()
     await alerts.ensure_default_rules(session, workspace.id)
+    await alerts.ensure_default_policies(session, workspace.id)
     log_event(logger, logging.INFO, "bootstrap.admin_created",
               mode="bootstrap", email=email,
               detail="password change required before this account can be used")

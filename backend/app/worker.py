@@ -148,6 +148,13 @@ class Worker:
         # capability is worth having; a call to a function nobody wrote is not
         # how to have it.
         notifications = await alert_service.evaluate_run(session, run)
+        # A run that succeeded closes any alert its pipeline was still showing,
+        # and -- if that alert had gone out to a channel -- queues a recovery
+        # message. This is what retracts the "midnight failed" page once the
+        # morning run succeeds, instead of leaving a human to notice.
+        recovery = await alert_service.evaluate_recovery(session, run)
+        if recovery is not None:
+            notifications = [*notifications, recovery]
         await session.commit()
         if notifications:
             log_event(logger, logging.INFO, "alerts.created",
@@ -389,6 +396,27 @@ class Worker:
                 log_event(logger, logging.ERROR, "outbox.error", error=str(exc))
             await self._sleep(60)
 
+    async def delivery_loop(self) -> None:
+        """Push undelivered notifications to their external channels.
+
+        Separate loop, own session, like the outbox: a POST to a third party
+        must never stall or roll back the notification write that produced the
+        row. A failed delivery simply stays undelivered and is retried here.
+        """
+        from app.services import notification_delivery
+
+        while not self.stopping.is_set():
+            try:
+                async with SessionLocal() as session:
+                    sent = await notification_delivery.flush(session)
+                    await session.commit()
+                    if sent:
+                        log_event(logger, logging.INFO, "notification.delivered", count=sent)
+            except Exception as exc:  # noqa: BLE001
+                log_event(logger, logging.ERROR, "notification.delivery_loop_error",
+                          error=str(exc))
+            await self._sleep(30)
+
     async def janitor_loop(self) -> None:
         while not self.stopping.is_set():
             try:
@@ -505,6 +533,7 @@ class Worker:
             asyncio.create_task(self.catalog_loop(), name="catalog"),
             asyncio.create_task(self.janitor_loop(), name="janitor"),
             asyncio.create_task(self.outbox_loop(), name="outbox"),
+            asyncio.create_task(self.delivery_loop(), name="delivery"),
         ]
         try:
             await asyncio.gather(*tasks)

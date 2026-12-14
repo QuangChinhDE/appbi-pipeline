@@ -18,7 +18,8 @@ import type {
   PermissionCatalog,
   PermissionMap,
   GenerateModelRequest, WarehouseColumns,
-  Actor, ActorDetail, ActorTestResult, AlertRule, AppNotification, AuditEvent,
+  Actor, ActorDetail, ActorTestResult, AlertPolicy, AlertPolicyWrite, AlertRule, AppNotification,
+  AuditEvent, NotificationChannel, NotificationChannelWrite,
   BuilderAIChangeResult, BuilderAIPlan, BuilderAISession, BuilderAISource,
   BuilderDefinition, BuilderIconKey, BuilderProject, BuilderProjectDetail, BuilderTestResult, Connector,
   ConnectorDetail, CurrentUser, EngineStatus, Member, MonitoringResponse, Overview, Paginated,
@@ -843,6 +844,17 @@ export const opsApi = {
   createRule: (body: unknown) => post<AlertRule>('/alerts/rules', body),
   updateRule: (id: string, body: unknown) => patch<AlertRule>(`/alerts/rules/${id}`, body),
   deleteRule: (id: string) => del<void>(`/alerts/rules/${id}`),
+  alertPolicies: () => get<AlertPolicy[]>('/alerts/policies'),
+  setPolicy: (alertClass: string, body: AlertPolicyWrite) =>
+    put<AlertPolicy>(`/alerts/policies/${alertClass}`, body),
+  channels: () => get<NotificationChannel[]>('/alerts/channels'),
+  createChannel: (body: NotificationChannelWrite) =>
+    post<NotificationChannel>('/alerts/channels', body),
+  updateChannel: (id: string, body: NotificationChannelWrite) =>
+    patch<NotificationChannel>(`/alerts/channels/${id}`, body),
+  deleteChannel: (id: string) => del<void>(`/alerts/channels/${id}`),
+  testChannel: (id: string) =>
+    post<{ ok: boolean; message: string | null }>(`/alerts/channels/${id}/test`),
   notifications: (query?: { status?: string; limit?: number }) =>
     get<AppNotification[]>('/alerts/notifications', query as Query),
   unreadCount: () => get<{ count: number }>('/alerts/unread-count'),

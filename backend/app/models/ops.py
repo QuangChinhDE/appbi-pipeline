@@ -14,8 +14,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, TimestampMixin
 from app.models.enums import (
-    ActorType, AlertChannel, AlertEventType, AuditResult, NotificationStatus, OperationKind,
-    OperationStatus, ProductResourceType, Severity,
+    ActorType, AlertChannel, AlertClass, AlertEventType, AuditResult, DeliveryMode,
+    NotificationChannelKind, NotificationStatus, OperationKind, OperationStatus,
+    ProductResourceType, Severity,
 )
 
 
@@ -95,7 +96,67 @@ class Notification(Base, TimestampMixin):
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     acknowledged_by: Mapped[uuid.UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Set once this notification has been pushed to at least one external
+    # channel. Drives the recovery follow-up: a resource whose alert was
+    # delivered gets a "recovered" message, one that only ever lived in-app
+    # resolves silently.
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class NotificationPolicy(Base, TimestampMixin):
+    """Per-workspace delivery mechanism for one class of error (section 19)."""
+
+    __tablename__ = "notification_policies"
+    __table_args__ = (
+        Index("ix_notification_policies_ws_class", "workspace_id", "alert_class", unique=True),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
+    alert_class: Mapped[AlertClass] = mapped_column(
+        SAEnum(AlertClass, name="alert_class"), nullable=False
+    )
+    delivery_mode: Mapped[DeliveryMode] = mapped_column(
+        SAEnum(DeliveryMode, name="delivery_mode"), default=DeliveryMode.IMMEDIATE, nullable=False
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class NotificationChannel(Base, TimestampMixin):
+    """A workspace-scoped outbound destination (e.g. a Base Chat webhook).
+
+    The endpoint URL is a credential and is never stored here in plaintext; it
+    lives in the secret store, addressed by ``secret_ref``.
+    """
+
+    __tablename__ = "notification_channels"
+    __table_args__ = (Index("ix_notification_channels_ws", "workspace_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    kind: Mapped[NotificationChannelKind] = mapped_column(
+        SAEnum(NotificationChannelKind, name="notification_channel_kind"),
+        default=NotificationChannelKind.WEBHOOK, nullable=False,
+    )
+    secret_ref: Mapped[str] = mapped_column(String(255), nullable=False)
+    min_severity: Mapped[Severity] = mapped_column(
+        SAEnum(Severity, name="severity"), default=Severity.ERROR, nullable=False
+    )
+    send_recovery: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_delivery_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
 
 
 class AuditEvent(Base):

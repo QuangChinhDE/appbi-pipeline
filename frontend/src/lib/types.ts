@@ -1337,6 +1337,38 @@ export interface AppNotification {
   status: string;
   created_at: string;
   last_seen_at: string | null;
+  delivered_at: string | null;
+}
+
+export interface AlertPolicy {
+  alert_class: string;
+  delivery_mode: string;
+  enabled: boolean;
+}
+
+export interface AlertPolicyWrite {
+  delivery_mode: string;
+  enabled: boolean;
+}
+
+export interface NotificationChannel {
+  id: string;
+  name: string;
+  kind: string;
+  min_severity: string;
+  send_recovery: boolean;
+  enabled: boolean;
+  last_delivery_at: string | null;
+  last_error: string | null;
+  created_at: string;
+}
+
+export interface NotificationChannelWrite {
+  name: string;
+  url?: string;
+  min_severity: string;
+  send_recovery: boolean;
+  enabled: boolean;
 }
 
 export interface AuditEvent {

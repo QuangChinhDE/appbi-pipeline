@@ -1,0 +1,135 @@
+"""Outbound delivery to a Base Chat webhook.
+
+Delivery is isolated from the notification write and driven off a query of
+undelivered rows, so these exercise `flush` against a fake session and a fake
+poster -- no network, no database. The webhook URL is a credential: it is read
+from the secret store, never stored on the channel row, and never appears in a
+payload or a log.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import uuid
+from datetime import datetime, timezone
+
+from app.models.enums import (
+    AlertEventType, NotificationChannelKind, NotificationStatus, ProductResourceType, Severity,
+)
+from app.models.ops import Notification, NotificationChannel
+from app.services import notification_delivery as delivery
+
+WS = uuid.uuid4()
+NOW = datetime.now(timezone.utc)
+URL = "https://platform.base.vn/webhook/incoming/SECRET-TOKEN-xyz/send"
+
+
+class _Scalars:
+    def __init__(self, rows): self._rows = rows
+    def all(self): return self._rows
+
+
+class _FakeSession:
+    def __init__(self, channels, notes):
+        self.channels = channels
+        self.notes = notes
+
+    async def scalars(self, stmt):
+        s = str(stmt)
+        if "notification_channels" in s:
+            return _Scalars(self.channels)
+        if "notifications" in s:
+            return _Scalars(self.notes)
+        return _Scalars([])
+
+
+def _channel(min_severity=Severity.ERROR, send_recovery=True, enabled=True):
+    return NotificationChannel(
+        id=uuid.uuid4(), workspace_id=WS, name="Ops chat",
+        kind=NotificationChannelKind.WEBHOOK, secret_ref="secret://test/abc",
+        min_severity=min_severity, send_recovery=send_recovery, enabled=enabled,
+    )
+
+
+def _note(severity=Severity.ERROR, event_type=AlertEventType.RUN_FAILED):
+    return Notification(
+        id=uuid.uuid4(), workspace_id=WS, event_type=event_type, severity=severity,
+        title="Pipeline 'Orders' failed to sync", body="upstream timed out",
+        dedup_key="k", occurrence_count=1, status=NotificationStatus.NEW,
+        resource_type=ProductResourceType.PIPELINE, resource_id=uuid.uuid4(),
+        created_at=NOW,
+    )
+
+
+def _collector():
+    sent = []
+
+    async def poster(url, body):
+        sent.append((url, body))
+
+    return sent, poster
+
+
+async def _const_url(_channel):
+    return URL
+
+
+def test_webhook_payload_shape():
+    body = delivery.build_payload(_note())
+    assert body["text"] == "Pipeline 'Orders' failed to sync"
+    kinds = [b["type"] for b in body["blocks"]]
+    assert kinds[0] == "header"
+    assert "section" in kinds
+    assert kinds[-1] == "context"
+    assert body["blocks"][0]["text"]["text"].startswith("🔴")
+
+
+def test_delivery_respects_min_severity():
+    sent, poster = _collector()
+    channel = _channel(min_severity=Severity.ERROR)
+    notes = [_note(severity=Severity.WARNING), _note(severity=Severity.CRITICAL)]
+    sess = _FakeSession([channel], notes)
+    delivered = asyncio.run(delivery.flush(sess, poster=poster, resolve_url=_const_url))
+    # The WARNING is below the channel floor; only the CRITICAL goes out.
+    assert delivered == 1
+    assert len(sent) == 1
+    assert notes[0].delivered_at is None
+    assert notes[1].delivered_at is not None
+
+
+def test_recovery_bypasses_severity_floor():
+    sent, poster = _collector()
+    channel = _channel(min_severity=Severity.ERROR, send_recovery=True)
+    recovery = _note(severity=Severity.INFO, event_type=AlertEventType.RECOVERED)
+    sess = _FakeSession([channel], [recovery])
+    delivered = asyncio.run(delivery.flush(sess, poster=poster, resolve_url=_const_url))
+    assert delivered == 1
+    assert recovery.delivered_at is not None
+
+
+def test_webhook_url_is_secret():
+    # The channel row carries a ref, not the URL, and the URL never leaks into
+    # the payload the poster is handed.
+    channel = _channel()
+    assert channel.secret_ref and "http" not in channel.secret_ref
+    sent, poster = _collector()
+    sess = _FakeSession([channel], [_note(severity=Severity.CRITICAL)])
+    asyncio.run(delivery.flush(sess, poster=poster, resolve_url=_const_url))
+    payload_json = json.dumps(sent[0][1])
+    assert "SECRET-TOKEN" not in payload_json
+
+
+def test_delivery_retries_and_is_isolated():
+    # A failing endpoint raises nothing, leaves the note undelivered for a later
+    # retry, and records the error on the channel.
+    async def boom(url, body):
+        raise RuntimeError("connection refused")
+
+    channel = _channel()
+    note = _note(severity=Severity.CRITICAL)
+    sess = _FakeSession([channel], [note])
+    delivered = asyncio.run(delivery.flush(sess, poster=boom, resolve_url=_const_url))
+    assert delivered == 0
+    assert note.delivered_at is None
+    assert channel.last_error is not None

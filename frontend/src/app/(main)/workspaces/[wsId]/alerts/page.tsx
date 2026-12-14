@@ -20,11 +20,12 @@ import { Toggle } from '@/components/ui/Input';
 import { EmptyState, ErrorState, TableSkeleton, isPermissionDenied } from '@/components/ui/Feedback';
 import { Tabs } from '@/components/ui/Tabs';
 import { Card, ModuleOverview, PageListLayout } from '@/components/layout/PageLayout';
+import { DeliveryPanel } from '@/components/alerts/DeliveryPanel';
 
 const SEVERITY_VARIANT: Record<string, 'info' | 'warning' | 'danger'> = {
   INFO: 'info', WARNING: 'warning', ERROR: 'danger', CRITICAL: 'danger',
 };
-const ALERT_TABS = ['notifications', 'rules'] as const;
+const ALERT_TABS = ['notifications', 'rules', 'delivery'] as const;
 
 export default function AlertsPage() {
   const { t, tf, locale } = useI18n();
@@ -103,8 +104,14 @@ export default function AlertsPage() {
             id: 'rules', label: t('alerts.rules'), count: rules.data?.length,
             href: hrefForTab('rules'),
           },
+          {
+            id: 'delivery', label: t('alerts.delivery'),
+            href: hrefForTab('delivery'),
+          },
         ]}
       />
+
+      {tab === 'delivery' && <DeliveryPanel />}
 
       {tab === 'notifications' && (
         notifications.error ? (
@@ -150,6 +157,9 @@ export default function AlertsPage() {
                       )}
                       {notification.status !== 'NEW' && (
                         <Badge variant="neutral" size="xs">{t('alerts.seen')}</Badge>
+                      )}
+                      {notification.delivered_at && (
+                        <Badge variant="subtle" size="xs">{t('alerts.delivered')}</Badge>
                       )}
                     </div>
                     {notification.body && (
