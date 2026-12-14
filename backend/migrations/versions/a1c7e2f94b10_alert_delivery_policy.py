@@ -30,19 +30,29 @@ depends_on = None
 def upgrade() -> None:
     bind = op.get_bind()
 
+    # create_type=False: the types are created explicitly below, so the
+    # columns that reference them must not also emit CREATE TYPE (that is a
+    # DuplicateObject error on a fresh database).
     alert_class = postgresql.ENUM(
         "TRANSIENT", "CREDENTIAL", "CONFIG", "SCHEMA", "DESTINATION", "QUOTA",
-        name="alert_class",
+        name="alert_class", create_type=False,
     )
     delivery_mode = postgresql.ENUM(
-        "IMMEDIATE", "CONFIRM", "OFF", name="delivery_mode",
+        "IMMEDIATE", "CONFIRM", "OFF", name="delivery_mode", create_type=False,
     )
     channel_kind = postgresql.ENUM(
-        "WEBHOOK", name="notification_channel_kind",
+        "WEBHOOK", name="notification_channel_kind", create_type=False,
     )
-    alert_class.create(bind, checkfirst=True)
-    delivery_mode.create(bind, checkfirst=True)
-    channel_kind.create(bind, checkfirst=True)
+    postgresql.ENUM(
+        "TRANSIENT", "CREDENTIAL", "CONFIG", "SCHEMA", "DESTINATION", "QUOTA",
+        name="alert_class",
+    ).create(bind, checkfirst=True)
+    postgresql.ENUM(
+        "IMMEDIATE", "CONFIRM", "OFF", name="delivery_mode",
+    ).create(bind, checkfirst=True)
+    postgresql.ENUM(
+        "WEBHOOK", name="notification_channel_kind",
+    ).create(bind, checkfirst=True)
 
     # `severity` already exists (used by notifications); reference it, do not
     # recreate it.
