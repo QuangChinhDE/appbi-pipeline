@@ -29,6 +29,11 @@ class RequestContext:
     ip_address: str | None = None
     user_agent: str | None = None
     timezone: str = "Asia/Bangkok"
+    #: The external base URL (scheme + host) the browser reached this request on,
+    #: honouring reverse-proxy forwarding. Captured so a worker that later sends
+    #: a notification can deep-link back to the host the operator actually uses,
+    #: without anyone configuring it by hand.
+    base_url: str | None = None
     workspace_settings: dict = field(default_factory=dict)
     #: What this membership stores on top of its preset, straight from the
     #: database. Resolved once, lazily, into `_perms` -- so a request that never

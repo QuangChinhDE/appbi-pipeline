@@ -28,6 +28,7 @@ URL = "https://platform.base.vn/webhook/incoming/SECRET-TOKEN-xyz/send"
 class _Scalars:
     def __init__(self, rows): self._rows = rows
     def all(self): return self._rows
+    def first(self): return self._rows[0] if self._rows else None
 
 
 class _FakeSession:
@@ -41,6 +42,14 @@ class _FakeSession:
             return _Scalars(self.channels)
         if "notifications" in s:
             return _Scalars(self.notes)
+        return _Scalars([])
+
+    async def scalar(self, stmt):
+        # Workspace timezone lookup and the impact-count query: the fake keeps
+        # delivery simple (no timezone, no affected-table list).
+        return None
+
+    async def execute(self, stmt):
         return _Scalars([])
 
 
@@ -95,6 +104,35 @@ def test_payload_carries_a_deep_link_button():
     assert button["type"] == "button"
     assert button["action_id"]
     assert "/pipelines/" in button["url"]
+
+
+def test_payload_shows_error_time_in_workspace_timezone():
+    note = _note()
+    note.created_at = datetime(2026, 12, 14, 7, 0, tzinfo=timezone.utc)
+    body = delivery.build_payload(note, tz_name="Asia/Bangkok")
+    context = [b for b in body["blocks"] if b["type"] == "context"][0]
+    texts = " ".join(e["text"] for e in context["elements"])
+    # 07:00 UTC is 14:00 GMT+7.
+    assert "14:00 14/12/2026" in texts
+    assert "GMT+7" in texts
+
+
+def test_payload_lists_affected_tables():
+    body = delivery.build_payload(
+        _note(), impact=["raw.orders", "raw.customers", "+3 more"])
+    sections = [b for b in body["blocks"] if b["type"] == "section"]
+    joined = " ".join(s["text"]["text"] for s in sections)
+    assert "Affected tables" in joined
+    assert "raw.orders" in joined
+    assert "+3 more" in joined
+
+
+def test_button_uses_the_workspace_host():
+    # The deep link follows the host the workspace is reached on, not a static
+    # config, so local and forwarded deployments both link correctly.
+    body = delivery.build_payload(_note(), base_url="https://app.forwarded.example")
+    button = [b for b in body["blocks"] if b["type"] == "actions"][0]["elements"][0]
+    assert button["url"].startswith("https://app.forwarded.example/workspaces/")
 
 
 def test_payload_without_a_resource_has_no_button():

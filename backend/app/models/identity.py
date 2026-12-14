@@ -147,6 +147,10 @@ class Workspace(Base, TimestampMixin):
     #: historical behaviour, where a new row is visible to its whole module.
     restrict_new_resources: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=sa_false(), nullable=False)
+    #: The external base URL (scheme + host) the browser last reached this
+    #: workspace on, learned from requests. A worker sending a notification
+    #: deep-links back to this host, so an operator never has to configure it.
+    app_base_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     memberships: Mapped[list["Membership"]] = relationship(
         back_populates="workspace", cascade="all, delete-orphan"

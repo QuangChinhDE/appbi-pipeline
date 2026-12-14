@@ -326,6 +326,23 @@ async def _get_channel(
     return channel
 
 
+async def _remember_base_url(session: AsyncSession, ctx: RequestContext) -> None:
+    """Store the host the operator is using, so delivery deep-links back to it.
+
+    Captured here -- at the moment someone sets up or edits a webhook from the
+    browser -- rather than configured, so a deployment reached on localhost, a
+    LAN IP or a forwarded domain all just work and keep working if the host
+    changes.
+    """
+    from app.models.identity import Workspace
+
+    if not ctx.base_url:
+        return
+    workspace = await session.get(Workspace, ctx.workspace_id)
+    if workspace is not None and workspace.app_base_url != ctx.base_url:
+        workspace.app_base_url = ctx.base_url
+
+
 async def create_channel(
     session: AsyncSession, ctx: RequestContext, payload
 ) -> NotificationChannel:
@@ -341,6 +358,7 @@ async def create_channel(
         created_by=ctx.user_id,
     )
     session.add(channel)
+    await _remember_base_url(session, ctx)
     await session.flush()
     await audit.record(
         session, ctx, "alert.channel.created",
@@ -364,6 +382,7 @@ async def update_channel(
     channel.min_severity = as_enum(payload.min_severity, Severity, field="min_severity")
     channel.send_recovery = payload.send_recovery
     channel.enabled = payload.enabled
+    await _remember_base_url(session, ctx)
     await session.flush()
     await audit.record(
         session, ctx, "alert.channel.updated",

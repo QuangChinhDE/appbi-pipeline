@@ -15,10 +15,11 @@ in an API response, or written to a log line.
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -29,6 +30,12 @@ from app.models.enums import AlertEventType, NotificationStatus, ProductResource
 from app.models.ops import Notification, NotificationChannel
 
 logger = logging.getLogger(__name__)
+
+#: How many affected tables to name inline before collapsing the rest into a
+#: "+N more". A Base Chat webhook message cannot expand on click -- that needs
+#: an interactive app, not an incoming webhook -- so the full list lives behind
+#: the "Open pipeline" button and only a readable summary goes in the message.
+_IMPACT_CAP = 6
 
 # Only recent notifications are considered for delivery, so an old backlog is
 # not rescanned forever and a channel added today does not replay last month.
@@ -58,14 +65,15 @@ _RESOURCE_LINK = {
 }
 
 
-def _deep_link(note: Notification) -> tuple[str, str] | None:
+def _deep_link(note: Notification, base_url: str | None = None) -> tuple[str, str] | None:
     """A (url, label) into the app for the resource this notification names.
 
-    Built from `frontend_base_url`, the same base the OAuth redirect uses, so a
-    deployment that sets a public host gets working links and localhost is the
-    honest default otherwise. Returns None when there is nothing to point at.
+    `base_url` is the host the workspace is actually reached on, learned from
+    requests; it falls back to `frontend_base_url`. So the button points at
+    localhost in dev and at the forwarded domain in production without anyone
+    configuring it. Returns None when there is nothing to point at.
     """
-    base = settings.frontend_base_url.rstrip("/")
+    base = (base_url or settings.frontend_base_url).rstrip("/")
     ws = note.workspace_id
     link = _RESOURCE_LINK.get(note.resource_type) if note.resource_type else None
     if link and note.resource_id:
@@ -76,15 +84,46 @@ def _deep_link(note: Notification) -> tuple[str, str] | None:
     return None
 
 
-def build_payload(note: Notification) -> dict:
+def _local_time_label(dt: datetime | None, tz_name: str | None) -> str | None:
+    """Format a UTC instant in the workspace's timezone, e.g. `14:00 14/12/2026
+    (GMT+7)`.
+
+    Notifications are written by a worker that has no request and therefore no
+    reader's timezone, so the instant is stored in UTC. Delivery is where a
+    reader finally exists: the workspace sets a timezone (default Asia/Bangkok,
+    UTC+7), and the message shows the error time in it rather than in UTC, which
+    is what an operator actually reads the clock against.
+    """
+    if dt is None:
+        return None
+    try:
+        zone = ZoneInfo(tz_name or "UTC")
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = timezone.utc
+    local = dt.astimezone(zone)
+    offset = local.utcoffset() or timedelta()
+    minutes = int(offset.total_seconds() // 60)
+    sign = "+" if minutes >= 0 else "-"
+    hh, mm = divmod(abs(minutes), 60)
+    gmt = f"GMT{sign}{hh}" + (f":{mm:02d}" if mm else "")
+    return local.strftime("%H:%M %d/%m/%Y") + f" ({gmt})"
+
+
+def build_payload(
+    note: Notification,
+    *,
+    tz_name: str | None = None,
+    impact: list[str] | None = None,
+    base_url: str | None = None,
+) -> dict:
     """A Base Chat block message built from a notification.
 
-    Mirrors the Slack-style block body Base Chat accepts: a header, a section
-    with the detail, a context line, and -- when the notification names a
-    resource -- an actions block with a button that deep-links into the app so
-    an operator can jump straight to the failing pipeline. Base Chat requires a
-    button to carry an `action_id`. Only text already shown in-app is included,
-    never a credential or connection string.
+    Mirrors the Slack-style block body Base Chat accepts: a header, the detail,
+    the affected tables (summarised), a context line carrying the error time in
+    the workspace timezone, and -- when the notification names a resource -- an
+    actions block with a button that deep-links into the app. Base Chat requires
+    a button to carry an `action_id`. Only text already shown in-app is
+    included, never a credential or connection string.
     """
     emoji = _SEVERITY_EMOJI.get(note.severity, "•")
     header = f"{emoji} {note.title}"
@@ -96,14 +135,21 @@ def build_payload(note: Notification) -> dict:
             "type": "section",
             "text": {"type": "mrkdwn", "text": note.body[:2000]},
         })
+    if impact:
+        shown = ", ".join(f"`{name}`" for name in impact)
+        blocks.append({
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": f"*Affected tables:* {shown}"[:2000]},
+        })
     context = note.event_type.value.replace("_", " ").title()
     if note.occurrence_count and note.occurrence_count > 1:
         context += f" · ×{note.occurrence_count}"
-    blocks.append({
-        "type": "context",
-        "elements": [{"type": "plain_text", "text": context}],
-    })
-    link = _deep_link(note)
+    elements = [{"type": "plain_text", "text": context}]
+    when = _local_time_label(note.last_seen_at or note.created_at, tz_name)
+    if when:
+        elements.append({"type": "plain_text", "text": f"🕒 {when}"})
+    blocks.append({"type": "context", "elements": elements})
+    link = _deep_link(note, base_url)
     if link is not None:
         url, label = link
         blocks.append({
@@ -134,6 +180,51 @@ def _applies(note: Notification, channel: NotificationChannel) -> bool:
 async def _read_url(channel: NotificationChannel, session: AsyncSession) -> str:
     payload = await secret_store.read(session, channel.secret_ref)
     return str(payload.get("url", ""))
+
+
+async def _workspace_meta(session: AsyncSession, workspace_id) -> tuple[str | None, str | None]:
+    """The (timezone, external base URL) a workspace's notifications render with."""
+    from app.models.identity import Workspace
+
+    row = (await session.execute(
+        select(Workspace.timezone, Workspace.app_base_url).where(Workspace.id == workspace_id)
+    )).first()
+    if row is None:
+        return None, None
+    return row[0], row[1]
+
+
+async def _impact_tables(session: AsyncSession, note: Notification) -> list[str] | None:
+    """The destination tables a failing pipeline writes, summarised.
+
+    A pipeline's selected streams become `namespace.stream_name` tables in the
+    destination, so naming them tells an operator which datasets a failure
+    touches. Capped: the first few are named, the rest collapsed into a count,
+    because the message cannot expand on click and the full list is one button
+    away on the pipeline page.
+    """
+    if note.resource_type is not ProductResourceType.PIPELINE or note.resource_id is None:
+        return None
+    from app.models.integration import PipelineStream
+
+    total = await session.scalar(
+        select(func.count()).select_from(PipelineStream).where(
+            PipelineStream.pipeline_id == note.resource_id,
+            PipelineStream.selected.is_(True),
+        )
+    ) or 0
+    if total == 0:
+        return None
+    rows = (await session.execute(
+        select(PipelineStream.namespace, PipelineStream.stream_name).where(
+            PipelineStream.pipeline_id == note.resource_id,
+            PipelineStream.selected.is_(True),
+        ).order_by(PipelineStream.stream_name).limit(_IMPACT_CAP)
+    )).all()
+    names = [f"{ns}.{sn}" if ns else sn for ns, sn in rows]
+    if total > len(names):
+        names.append(f"+{total - len(names)} more")
+    return names
 
 
 async def _http_post(url: str, body: dict) -> None:
@@ -181,6 +272,7 @@ async def flush(
     delivered = 0
 
     for workspace_id, ws_channels in by_ws.items():
+        tz_name, base_url = await _workspace_meta(session, workspace_id)
         notes = list((await session.scalars(
             select(Notification).where(
                 Notification.workspace_id == workspace_id,
@@ -191,6 +283,8 @@ async def flush(
         )).all())
 
         for note in notes:
+            impact = await _impact_tables(session, note)
+            payload = build_payload(note, tz_name=tz_name, impact=impact, base_url=base_url)
             sent = False
             for channel in ws_channels:
                 if not _applies(note, channel):
@@ -199,7 +293,7 @@ async def flush(
                     url = await resolve(channel)
                     if not url:
                         raise ValueError("channel has no endpoint URL")
-                    await post(url, build_payload(note))
+                    await post(url, payload)
                     channel.last_delivery_at = utcnow()
                     channel.last_error = None
                     sent = True
