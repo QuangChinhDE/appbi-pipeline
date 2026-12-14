@@ -117,14 +117,38 @@ def test_payload_shows_error_time_in_workspace_timezone():
     assert "GMT+7" in texts
 
 
-def test_payload_lists_affected_tables():
-    body = delivery.build_payload(
-        _note(), impact=["raw.orders", "raw.customers", "+3 more"])
+def test_payload_lists_every_affected_table():
+    # A webhook message is not interactive, so every table must be named in
+    # place -- no "+N more" chip the reader can never expand.
+    tables = ["raw.orders", "raw.order_items", "raw.customers", "raw.payments",
+              "raw.refunds", "raw.shipments", "raw.inventory", "raw.returns"]
+    body = delivery.build_payload(_note(), impact=tables)
     sections = [b for b in body["blocks"] if b["type"] == "section"]
     joined = " ".join(s["text"]["text"] for s in sections)
     assert "Affected tables" in joined
-    assert "raw.orders" in joined
-    assert "+3 more" in joined
+    for name in tables:
+        assert name in joined
+    assert "more" not in joined  # nothing was collapsed
+
+
+def test_payload_collapses_affected_tables_only_past_the_section_limit():
+    # When the full list would overflow Base Chat's section limit, keep whole
+    # table names and say plainly how many remain -- never cut a name in half
+    # and never imply a clickable chip.
+    tables = [f"raw.table_{i:03d}" for i in range(400)]
+    body = delivery.build_payload(_note(), impact=tables)
+    section = next(b for b in body["blocks"]
+                   if b["type"] == "section" and "Affected tables" in b["text"]["text"])
+    text = section["text"]["text"]
+    assert len(text) <= 2000
+    assert text.endswith("more")
+    import re
+    m = re.search(r"and (\d+) more", text)
+    assert m is not None
+    shown = text.count("`raw.table_")
+    assert shown + int(m.group(1)) == len(tables)
+    # No table name was cut mid-string: every shown name is the full 13 chars.
+    assert "`raw.table_" in text and "…" not in text
 
 
 def test_button_uses_the_workspace_host():

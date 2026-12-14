@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -32,11 +32,17 @@ from app.models.ops import Notification, NotificationChannel
 
 logger = logging.getLogger(__name__)
 
-#: How many affected tables to name inline before collapsing the rest into a
-#: "+N more". A Base Chat webhook message cannot expand on click -- that needs
-#: an interactive app, not an incoming webhook -- so the full list lives behind
-#: the "Open pipeline" button and only a readable summary goes in the message.
-_IMPACT_CAP = 6
+#: A Base Chat webhook message cannot expand on click -- that needs an
+#: interactive app, not an incoming webhook -- so a "+N more" chip is a dead end:
+#: the reader can never see the hidden names. List every affected table instead.
+#: The only reason to ever omit one is Base Chat's own ~2000-char section limit;
+#: build_payload trims on a table boundary and says plainly how many remain, so
+#: the message never cuts a name in half or implies a click that does nothing.
+#: This hard cap only guards against a pathological pipeline with a huge stream
+#: count producing an absurd query/message; realistic pipelines fall well under.
+_IMPACT_MAX = 200
+#: Base Chat rejects a section whose text exceeds this; keep the list within it.
+_SECTION_LIMIT = 2000
 
 # Only recent notifications are considered for delivery, so an old backlog is
 # not rescanned forever and a channel added today does not replay last month.
@@ -110,6 +116,31 @@ def _local_time_label(dt: datetime | None, tz_name: str | None) -> str | None:
     return local.strftime("%H:%M %d/%m/%Y") + f" ({gmt})"
 
 
+def _affected_tables_text(names: list[str]) -> str:
+    """The "Affected tables" section text, listing every table it can.
+
+    A webhook message is not interactive, so the whole list must be readable in
+    place. We only ever hold tables back when the full line would exceed Base
+    Chat's section limit, and then we keep whole table names and append a plain
+    "and N more" -- never a "+N" that looks clickable and never a name cut in
+    half mid-string.
+    """
+    prefix = "*Affected tables:* "
+    marked = [f"`{name}`" for name in names]
+    full = prefix + ", ".join(marked)
+    if len(full) <= _SECTION_LIMIT:
+        return full
+    kept: list[str] = []
+    for mark in marked:
+        remaining = len(marked) - len(kept) - 1
+        trial = prefix + ", ".join([*kept, mark]) + f", and {remaining} more"
+        if len(trial) > _SECTION_LIMIT:
+            break
+        kept.append(mark)
+    hidden = len(marked) - len(kept)
+    return prefix + ", ".join(kept) + f", and {hidden} more"
+
+
 def build_payload(
     note: Notification,
     *,
@@ -137,10 +168,9 @@ def build_payload(
             "text": {"type": "mrkdwn", "text": note.body[:2000]},
         })
     if impact:
-        shown = ", ".join(f"`{name}`" for name in impact)
         blocks.append({
             "type": "section",
-            "text": {"type": "mrkdwn", "text": f"*Affected tables:* {shown}"[:2000]},
+            "text": {"type": "mrkdwn", "text": _affected_tables_text(impact)},
         })
     context = note.event_type.value.replace("_", " ").title()
     if note.occurrence_count and note.occurrence_count > 1:
@@ -196,36 +226,28 @@ async def _workspace_meta(session: AsyncSession, workspace_id) -> tuple[str | No
 
 
 async def _impact_tables(session: AsyncSession, note: Notification) -> list[str] | None:
-    """The destination tables a failing pipeline writes, summarised.
+    """The destination tables a failing pipeline writes.
 
     A pipeline's selected streams become `namespace.stream_name` tables in the
     destination, so naming them tells an operator which datasets a failure
-    touches. Capped: the first few are named, the rest collapsed into a count,
-    because the message cannot expand on click and the full list is one button
-    away on the pipeline page.
+    touches. Every selected table is returned (up to a pathological-case safety
+    bound); build_payload decides how many fit in the message. The webhook cannot
+    expand on click, so holding tables back behind a "+N more" chip would hide
+    them for good -- we list them all instead.
     """
     if note.resource_type is not ProductResourceType.PIPELINE or note.resource_id is None:
         return None
     from app.models.integration import PipelineStream
 
-    total = await session.scalar(
-        select(func.count()).select_from(PipelineStream).where(
-            PipelineStream.pipeline_id == note.resource_id,
-            PipelineStream.selected.is_(True),
-        )
-    ) or 0
-    if total == 0:
-        return None
     rows = (await session.execute(
         select(PipelineStream.namespace, PipelineStream.stream_name).where(
             PipelineStream.pipeline_id == note.resource_id,
             PipelineStream.selected.is_(True),
-        ).order_by(PipelineStream.stream_name).limit(_IMPACT_CAP)
+        ).order_by(PipelineStream.stream_name).limit(_IMPACT_MAX)
     )).all()
-    names = [f"{ns}.{sn}" if ns else sn for ns, sn in rows]
-    if total > len(names):
-        names.append(f"+{total - len(names)} more")
-    return names
+    if not rows:
+        return None
+    return [f"{ns}.{sn}" if ns else sn for ns, sn in rows]
 
 
 async def _http_post(url: str, body: dict) -> None:
