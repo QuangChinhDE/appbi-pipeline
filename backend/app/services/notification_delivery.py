@@ -352,3 +352,12 @@ async def send_test(session: AsyncSession, channel: NotificationChannel) -> None
             category=ErrorCategory.VALIDATION,
             status_code=502,
         ) from exc
+
+    # The test reached the endpoint and it accepted the message: record it on the
+    # channel so the result is a persistent "last sent" marker on the row, not a
+    # toast that vanishes after a few seconds. A success here also clears a stale
+    # `last_error` left by an earlier failed real delivery -- the channel works
+    # now. The router commits on this success path (it does not on failure, where
+    # the AppError above rolls the request back).
+    channel.last_delivery_at = utcnow()
+    channel.last_error = None

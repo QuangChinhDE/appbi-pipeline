@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, Send, Trash2 } from 'lucide-react';
+import { CheckCircle2, Pencil, Plus, Send, Trash2 } from 'lucide-react';
 
 import { opsApi } from '@/lib/api';
 import { qk } from '@/lib/queryKeys';
@@ -20,6 +20,16 @@ import { EmptyState, ErrorState, TableSkeleton } from '@/components/ui/Feedback'
 
 const MODES = ['IMMEDIATE', 'CONFIRM', 'OFF'] as const;
 const SEVERITIES = ['INFO', 'WARNING', 'ERROR', 'CRITICAL'] as const;
+
+/** Format an ISO instant in the reader's locale as `HH:MM dd/mm/yyyy`. */
+function formatWhen(iso: string, locale: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
+    hour: '2-digit', minute: '2-digit',
+    day: '2-digit', month: '2-digit', year: 'numeric',
+  });
+}
 
 export function DeliveryPanel() {
   const { t } = useI18n();
@@ -145,7 +155,7 @@ function ChannelsSection({
   onRetry: () => void;
   onChanged: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { can } = usePermissions();
   const [adding, setAdding] = React.useState(false);
   const [editing, setEditing] = React.useState<NotificationChannel | null>(null);
@@ -217,11 +227,16 @@ function ChannelsSection({
                     {t('alerts.delivery.minSeverity')}: {t(`alerts.severity.${ch.min_severity}`)}
                     {ch.send_recovery && ` · ${t('alerts.delivery.sendRecovery')}`}
                   </p>
-                  {ch.last_error && (
+                  {ch.last_error ? (
                     <p className="mt-0.5 text-tiny text-danger">
                       {t('alerts.delivery.lastError')}: {ch.last_error}
                     </p>
-                  )}
+                  ) : ch.last_delivery_at ? (
+                    <p className="mt-0.5 flex items-center gap-1 text-tiny text-success">
+                      <CheckCircle2 className="h-3 w-3 flex-shrink-0" aria-hidden />
+                      {t('alerts.delivery.lastSent')}: {formatWhen(ch.last_delivery_at, locale)}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="flex flex-shrink-0 items-center gap-2">
                   {can('alerts', 'operate') && (
@@ -307,10 +322,11 @@ function ChannelForm({
         </div>
         <div>
           <Label htmlFor="ch-url" required={!isEdit}>{t('alerts.delivery.url')}</Label>
-          <Input id="ch-url" value={form.url ?? ''} placeholder="https://platform.base.vn/webhook/…"
+          <Input id="ch-url" value={form.url ?? ''}
+                 placeholder={isEdit ? '••••••••••••••••••••' : 'https://platform.base.vn/webhook/…'}
                  onChange={(e) => setForm({ ...form, url: e.target.value })} />
           {isEdit && (
-            <p className="mt-1 text-tiny text-text-tertiary">{t('alerts.delivery.urlKeep')}</p>
+            <p className="mt-1 text-tiny text-text-tertiary">{t('alerts.delivery.urlStored')}</p>
           )}
         </div>
         <div>

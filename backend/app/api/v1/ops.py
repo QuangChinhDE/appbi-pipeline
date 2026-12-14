@@ -278,6 +278,9 @@ async def delete_channel(channel_id: uuid.UUID, session: SessionDep, ctx: CtxDep
 @router.post("/alerts/channels/{channel_id}/test", response_model=Acknowledged)
 async def test_channel(channel_id: uuid.UUID, session: SessionDep, ctx: CtxDep) -> Acknowledged:
     await alert_service.test_channel(session, ctx, channel_id)
+    # test_channel records last_delivery_at on success; persist it. On failure it
+    # raises before reaching here, so nothing is committed.
+    await session.commit()
     return Acknowledged(message="Sent a test message.")
 
 

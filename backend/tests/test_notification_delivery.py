@@ -226,6 +226,27 @@ def test_send_test_maps_http_error_to_a_clean_envelope(monkeypatch):
     assert "SECRET-TOKEN" not in json.dumps(err.details)
 
 
+def test_send_test_records_last_delivery_on_success(monkeypatch):
+    # A successful test stamps last_delivery_at and clears any stale last_error,
+    # so the channel row shows a persistent "last sent" marker instead of relying
+    # on a transient toast. The router commits this on the success path.
+    async def fake_read_url(channel, session):
+        return URL
+
+    async def fake_post(url, body):
+        return None
+
+    monkeypatch.setattr(delivery, "_read_url", fake_read_url)
+    monkeypatch.setattr(delivery, "_http_post", fake_post)
+
+    channel = _channel()
+    channel.last_error = "earlier failure"
+    assert channel.last_delivery_at is None
+    asyncio.run(delivery.send_test(_FakeSession([channel], []), channel))
+    assert channel.last_delivery_at is not None
+    assert channel.last_error is None
+
+
 def test_send_test_maps_unreachable_endpoint(monkeypatch):
     import httpx
     import pytest
