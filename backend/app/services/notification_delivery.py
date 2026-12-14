@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.db import utcnow
+from app.core.errors import AppError, ErrorCategory
 from app.core.logging import log_event
 from app.core.secrets import secret_store
 from app.models.enums import AlertEventType, NotificationStatus, ProductResourceType, Severity
@@ -325,4 +326,29 @@ async def send_test(session: AsyncSession, channel: NotificationChannel) -> None
                       "text": f"Channel *{channel.name}* is connected."}},
         ],
     }
-    await _http_post(url, body)
+    # A webhook that rejects the test, or that cannot be reached, is a normal
+    # outcome the operator must see and act on -- a wrong URL or a revoked
+    # token -- not a server fault. Letting httpx's exception bubble turned it
+    # into the generic 500 "something unexpected went wrong", which told the
+    # operator nothing and looked like our bug. Classify it instead, and never
+    # put the URL (it is the secret) into the message or details.
+    import httpx
+
+    try:
+        await _http_post(url, body)
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        raise AppError(
+            f"The webhook rejected the test message (HTTP {status}).",
+            code="WEBHOOK_TEST_FAILED",
+            category=ErrorCategory.VALIDATION,
+            status_code=502,
+            details={"status": status},
+        ) from exc
+    except httpx.RequestError as exc:
+        raise AppError(
+            "Could not reach the webhook endpoint.",
+            code="WEBHOOK_TEST_FAILED",
+            category=ErrorCategory.VALIDATION,
+            status_code=502,
+        ) from exc

@@ -192,3 +192,57 @@ def test_delivery_retries_and_is_isolated():
     assert delivered == 0
     assert note.delivered_at is None
     assert channel.last_error is not None
+
+
+def test_send_test_maps_http_error_to_a_clean_envelope(monkeypatch):
+    # A webhook that answers 404 is a wrong URL, not a server fault: send_test
+    # must surface a WEBHOOK_TEST_FAILED AppError (shown localized) rather than
+    # letting httpx bubble into the generic 500. The URL is a secret and must
+    # not appear in the message or details.
+    import httpx
+    import pytest
+
+    from app.core.errors import AppError
+
+    async def fake_read_url(channel, session):
+        return URL
+
+    async def fake_post(url, body):
+        request = httpx.Request("POST", url)
+        response = httpx.Response(404, request=request)
+        raise httpx.HTTPStatusError("404", request=request, response=response)
+
+    monkeypatch.setattr(delivery, "_read_url", fake_read_url)
+    monkeypatch.setattr(delivery, "_http_post", fake_post)
+
+    channel = _channel()
+    with pytest.raises(AppError) as excinfo:
+        asyncio.run(delivery.send_test(_FakeSession([channel], []), channel))
+    err = excinfo.value
+    assert err.code == "WEBHOOK_TEST_FAILED"
+    assert err.status_code == 502
+    assert err.details == {"status": 404}
+    assert "SECRET-TOKEN" not in err.message
+    assert "SECRET-TOKEN" not in json.dumps(err.details)
+
+
+def test_send_test_maps_unreachable_endpoint(monkeypatch):
+    import httpx
+    import pytest
+
+    from app.core.errors import AppError
+
+    async def fake_read_url(channel, session):
+        return URL
+
+    async def fake_post(url, body):
+        raise httpx.ConnectError("name resolution failed", request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(delivery, "_read_url", fake_read_url)
+    monkeypatch.setattr(delivery, "_http_post", fake_post)
+
+    channel = _channel()
+    with pytest.raises(AppError) as excinfo:
+        asyncio.run(delivery.send_test(_FakeSession([channel], []), channel))
+    assert excinfo.value.code == "WEBHOOK_TEST_FAILED"
+    assert "SECRET-TOKEN" not in excinfo.value.message
