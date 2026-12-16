@@ -712,6 +712,16 @@ async def update(session: AsyncSession, ctx: RequestContext, kind: ActorKind,
         )
     if check is not None:
         _apply_check_result(actor, check)
+    elif incoming and actor.health_status is HealthLevel.ERROR:
+        # Credentials changed but no test ran (test_before_save=false and no
+        # prechecked token).  The old health_status was set by a previous
+        # failure — which may well have been caused by the old credentials.
+        # Keeping ERROR would display "cannot sign in" until the next
+        # scheduled run succeeds, even though the user just fixed the creds.
+        # Reset to UNKNOWN so the health page no longer claims a known fault.
+        actor.health_status = HealthLevel.UNKNOWN
+        actor.health_code = None
+        actor.health_message = None
     actor.updated_by = ctx.user_id
     actor.version += 1
     await session.flush()

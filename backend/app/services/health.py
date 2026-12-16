@@ -27,7 +27,7 @@ from app.core.context import RequestContext
 from app.core.db import utcnow
 from app.models.enums import (
     AlertEventType, HealthLevel, NotificationStatus, PipelineHealth, PipelineStatus,
-    ProductResourceType, ResourceStatus, RunStatus, Severity,
+    ProductResourceType, ResourceStatus, RunStatus, ScheduleType, Severity,
 )
 from app.models.integration import Destination, Pipeline, Source
 from app.models.ops import Notification
@@ -140,6 +140,9 @@ def _live_failures(
     thing quietly starting to work again, so on its own it answers "has this
     ever failed", and the page is asking "is this failing". A success carried
     through the same connection afterwards settles it.
+
+    A connection is not "failing" if every pipeline that uses it has been
+    paused or deleted — there is nothing left for the failure to hurt.
     """
     broken: set[uuid.UUID] = set()
     for actor in (*sources.values(), *destinations.values()):
@@ -148,6 +151,10 @@ def _live_failures(
         if actor.health_status is not HealthLevel.ERROR:
             continue
         if _recovered_since(actor.updated_at, actor.id, rows):
+            continue
+        # Skip if all pipelines using this connection are gone from the active
+        # set (already filtered to exclude PAUSED/DELETED in build()).
+        if not any(_uses(row["pipeline"], actor.id) for row in rows):
             continue
         broken.add(actor.id)
     return broken
@@ -193,7 +200,7 @@ async def build(session: AsyncSession, ctx: RequestContext) -> DataHealth:
             Pipeline.workspace_id == workspace_id,
             resource_access.excluding(Pipeline.id, hp),
             Pipeline.deleted_at.is_(None),
-            Pipeline.status != PipelineStatus.DELETED,
+            Pipeline.status.not_in([PipelineStatus.DELETED, PipelineStatus.PAUSED]),
         )
     )).all())
     by_id = {p.id: p for p in pipelines}
@@ -230,7 +237,7 @@ async def build(session: AsyncSession, ctx: RequestContext) -> DataHealth:
     broken = _live_failures(sources, destinations, rows)
     health.freshness = _freshness(rows, now)
     health.reliability, health.failure_causes = _reliability(runs_7d, now)
-    health.volume, health.duration = await _anomalies(session, workspace_id, by_id, now)
+    health.volume, health.duration = await _anomalies(session, workspace_id, by_id, now, sources)
     health.transforms, transform_problems = await _transforms(session, workspace_id)
     health.stages = _stages(sources, destinations, rows, health_counts,
                             health.transforms, broken)
@@ -258,10 +265,18 @@ def _freshness(rows: list[dict[str, Any]], now: datetime) -> list[FreshnessRow]:
     This existed already and was only reachable from the Monitoring page, which
     is the wrong place for it: whether a report can be trusted this morning is
     the question, and it was two clicks from where people ask it.
+
+    Pipelines with no schedule (MANUAL) or that are PAUSED cannot miss a
+    deadline they never promised, so they are excluded.
     """
     out: list[FreshnessRow] = []
     for row in rows:
         pipeline = row["pipeline"]
+        # A paused or manual pipeline has no freshness obligation.
+        if pipeline.status is PipelineStatus.PAUSED:
+            continue
+        if pipeline.schedule_type is ScheduleType.MANUAL:
+            continue
         deadline = row.get("freshness_deadline")
         late = (now - deadline).total_seconds() if deadline else None
         if deadline is None:
@@ -315,6 +330,7 @@ def _reliability(
 async def _anomalies(
     session: AsyncSession, workspace_id: uuid.UUID,
     by_id: dict[uuid.UUID, Pipeline], now: datetime,
+    sources: dict[uuid.UUID, Source] | None = None,
 ) -> tuple[list[AnomalyRow], list[AnomalyRow]]:
     """A run can succeed and still be wrong.
 
@@ -326,6 +342,10 @@ async def _anomalies(
     The baseline is the median of the pipeline's own recent successful runs.
     Median rather than mean because one enormous backfill should not raise the
     bar for every day after it.
+
+    When a source's configuration was changed recently (within the baseline
+    window), runs before that change are discarded — they represent a different
+    setup and would cause false-positive volume alerts.
     """
     recent = list((await session.scalars(
         select(PipelineRun).where(
@@ -345,6 +365,22 @@ async def _anomalies(
         pipeline = by_id.get(pipeline_id)
         if pipeline is None or len(runs) <= BASELINE_RUNS:
             continue
+
+        # When the source config changed recently, runs before the change used
+        # a different stream selection / filter / mapping — their row counts
+        # are not a valid baseline for the current config.
+        source = (sources or {}).get(pipeline.source_id) if sources else None
+        config_changed_at = (
+            source.updated_at
+            if source and source.updated_at
+            and source.updated_at > now - timedelta(days=14)
+            else None
+        )
+        if config_changed_at:
+            runs = [r for r in runs if r.created_at >= config_changed_at]
+            if len(runs) <= BASELINE_RUNS:
+                continue
+
         latest, history = runs[0], runs[1:]
 
         counts = [r.records_synced for r in history if r.records_synced is not None]
