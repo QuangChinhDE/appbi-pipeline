@@ -196,9 +196,19 @@ async def delete_rule(session: AsyncSession, ctx: RequestContext, rule_id: uuid.
                        resource_type="ALERT_RULE", resource_id=rule_id, resource_name=rule.name)
 
 
+_ACTIVE_STATUSES = {NotificationStatus.NEW, NotificationStatus.ACKNOWLEDGED}
+
+
 async def list_notifications(
     session: AsyncSession, ctx: RequestContext, *, status: str | None = None, limit: int = 50
 ) -> list[Notification]:
+    """Return notifications visible to the caller.
+
+    When *status* is omitted the API returns only **active** alerts
+    (NEW + ACKNOWLEDGED) so that resolved incidents do not clutter the
+    default view.  Pass ``status=ALL`` to include resolved notifications,
+    or any single status name to filter to that status only.
+    """
     ctx.require(Module.ALERTS, Action.VIEW)
     stmt = select(Notification).where(
         Notification.workspace_id == ctx.workspace_id,
@@ -206,10 +216,15 @@ async def list_notifications(
         # who may not see that pipeline.
         resource_access.excluding(Notification.resource_id, await _hidden(session, ctx)),
     )
-    if status:
+    if status and status.upper() == "ALL":
+        pass  # no status filter — return everything
+    elif status:
         stmt = stmt.where(
             Notification.status == as_enum(status, NotificationStatus, field="status")
         )
+    else:
+        # Default: only active (non-resolved) notifications
+        stmt = stmt.where(Notification.status.in_(_ACTIVE_STATUSES))
     return list((await session.scalars(
         stmt.order_by(Notification.created_at.desc()).limit(limit)
     )).all())
