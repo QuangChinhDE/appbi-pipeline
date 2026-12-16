@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, BellOff, CheckCheck } from 'lucide-react';
+import { Bell, BellOff, CheckCheck, CheckCircle2 } from 'lucide-react';
 
 import { opsApi } from '@/lib/api';
 import { qk } from '@/lib/queryKeys';
@@ -35,10 +35,11 @@ export default function AlertsPage() {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const { tab, hrefForTab } = useUrlTab(ALERT_TABS, 'notifications');
+  const [showAll, setShowAll] = React.useState(false);
 
   const notifications = useQuery({
-    queryKey: qk.notifications(workspaceId, {}),
-    queryFn: () => opsApi.notifications({ limit: 100 }),
+    queryKey: qk.notifications(workspaceId, { status: showAll ? 'ALL' : undefined }),
+    queryFn: () => opsApi.notifications({ status: showAll ? 'ALL' : undefined, limit: 100 }),
     refetchInterval: 30_000,
   });
 
@@ -84,7 +85,7 @@ export default function AlertsPage() {
       overview={
         <ModuleOverview stats={[
           { label: t('alerts.summary.unread'), value: unread.length, tone: unread.length ? 'warning' : 'default' },
-          { label: t('alerts.summary.total'), value: notifications.data?.length ?? 0 },
+          { label: showAll ? t('alerts.summary.total') : t('alerts.summary.active'), value: notifications.data?.length ?? 0 },
           {
             label: t('alerts.summary.enabledRules'),
             value: (rules.data ?? []).filter((rule) => rule.enabled).length,
@@ -114,6 +115,25 @@ export default function AlertsPage() {
       {tab === 'delivery' && <DeliveryPanel />}
 
       {tab === 'notifications' && (
+        <div className="mb-3 flex items-center gap-2">
+          <Button
+            size="xs"
+            variant={showAll ? 'ghost' : 'secondary'}
+            onClick={() => setShowAll(false)}
+          >
+            {t('alerts.showActive')}
+          </Button>
+          <Button
+            size="xs"
+            variant={showAll ? 'secondary' : 'ghost'}
+            onClick={() => setShowAll(true)}
+          >
+            {t('alerts.showAll')}
+          </Button>
+        </div>
+      )}
+
+      {tab === 'notifications' && (
         notifications.error ? (
           <ErrorState title={isPermissionDenied(notifications.error)
                         ? t('common.noAccessTitle') : t('common.errorTitle')}
@@ -133,7 +153,9 @@ export default function AlertsPage() {
                 className={
                   notification.status === 'NEW'
                     ? 'rounded-lg border border-[rgb(var(--border-strong))] bg-surface-1 p-3.5'
-                    : 'rounded-lg border border-[rgb(var(--border-line))] bg-surface-1/60 p-3.5'
+                    : notification.status === 'RESOLVED'
+                      ? 'rounded-lg border border-[rgb(var(--border-line))] bg-surface-1/40 p-3.5 opacity-70'
+                      : 'rounded-lg border border-[rgb(var(--border-line))] bg-surface-1/60 p-3.5'
                 }
               >
                 <div className="flex items-start gap-3">
@@ -155,7 +177,13 @@ export default function AlertsPage() {
                           ×{notification.occurrence_count}
                         </Badge>
                       )}
-                      {notification.status !== 'NEW' && (
+                      {notification.status === 'RESOLVED' && (
+                        <Badge variant="success" size="xs">
+                          <CheckCircle2 className="mr-0.5 inline h-3 w-3" />
+                          {t('alerts.resolved')}
+                        </Badge>
+                      )}
+                      {notification.status === 'ACKNOWLEDGED' && (
                         <Badge variant="neutral" size="xs">{t('alerts.seen')}</Badge>
                       )}
                       {notification.delivered_at && (
