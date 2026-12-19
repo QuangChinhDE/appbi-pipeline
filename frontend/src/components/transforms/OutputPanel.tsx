@@ -41,6 +41,9 @@ const TABS: { id: OutputTab; label: string }[] = [
   { id: 'logs', label: 'Logs' },
 ];
 
+/** A run that has not finished; matches the workbench's own list. */
+const ACTIVE = ['QUEUED', 'STARTING', 'RUNNING', 'CANCEL_REQUESTED'];
+
 function statusVariant(status: string): BadgeVariant {
   const value = status.toLowerCase();
   if (value === 'success' || value === 'pass') return 'success';
@@ -80,6 +83,8 @@ interface OutputPanelProps {
   tab: OutputTab;
   onTabChange: (tab: OutputTab) => void;
   invocation: TransformInvocationDetail | null;
+  /** The last `dbt show`: what the Preview tab shows, whatever ran since. */
+  previewInvocation?: TransformInvocationDetail | null;
   problems: TransformProblem[];
   parseStatus: string;
   compiled: CompiledCode | null;
@@ -93,6 +98,7 @@ export function OutputPanel({
   tab,
   onTabChange,
   invocation,
+  previewInvocation,
   problems,
   parseStatus,
   compiled,
@@ -150,7 +156,16 @@ export function OutputPanel({
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto">
-        {tab === 'preview' && <PreviewTab preview={invocation?.preview ?? null} loading={loading} />}
+        {tab === 'preview' && (() => {
+          const shown = previewInvocation
+            ?? (invocation?.command === 'show' ? invocation : null);
+          return (
+            <PreviewTab
+              preview={shown?.preview ?? null}
+              loading={Boolean(shown && ACTIVE.includes(shown.status))}
+            />
+          );
+        })()}
         {tab === 'results' && (
           <ResultsTab
             invocation={invocation}
@@ -185,12 +200,19 @@ function PreviewTab({ preview, loading }: { preview: PreviewResult | null; loadi
   }, [preview]);
 
   const columns = React.useMemo(() => {
+    // Stored rows come back from JSONB with their keys re-sorted, so the
+    // backend records the query's own order as a list. Older previews lack
+    // it and fall back to the keys.
+    const declared = (preview as Record<string, unknown> | null)?.columns;
+    if (Array.isArray(declared) && declared.every((c) => typeof c === 'string')) {
+      return declared as string[];
+    }
     const seen: string[] = [];
     rows.forEach((row) => Object.keys(row).forEach((key) => {
       if (!seen.includes(key)) seen.push(key);
     }));
     return seen;
-  }, [rows]);
+  }, [preview, rows]);
 
   const downloadCsv = () => {
     const escape = (value: unknown) => {

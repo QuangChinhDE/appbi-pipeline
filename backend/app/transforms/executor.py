@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -38,11 +38,14 @@ from app.transforms import (
     files as file_service, indexer, projects as project_service,
     releases as release_service,
 )
+from app.models.enums import RunStatus
 from app.transforms.models import (
-    TransformEnvironment, TransformInvocation, TransformProject,
-    TransformProjectRevision,
+    TransformArtifactBundle, TransformEnvironment, TransformInvocation,
+    TransformProject, TransformProjectRevision,
 )
-from app.transforms.runtime.commands import DbtCommand, validate_command
+from app.transforms.runtime.commands import (
+    DEFERRABLE, DbtCommand, validate_command, wants_defer,
+)
 from app.transforms.runtime.dbt import DbtResult, DbtRuntime
 from app.transforms.runtime.profiles import ResolvedProfile, build_profile
 from app.transforms.runtime.workspace import MaterialisedWorkspace, materialise
@@ -76,6 +79,34 @@ class PreparedRun:
     timeout_seconds: int
     install_packages: bool
     project_profile_name: str | None
+    #: The production manifest to `--defer` to, when this run should.
+    defer_manifest_key: str | None = None
+
+
+async def _production_manifest_key(
+    session: AsyncSession, project: TransformProject,
+) -> str | None:
+    """The manifest of production's last successful build, if it has one.
+
+    Only a SUCCEEDED build/run counts: its manifest names relations that exist
+    in the production schema. A parse's manifest names them too, but nothing
+    promises they were ever built.
+    """
+    if project.production_environment_id is None:
+        return None
+    return await session.scalar(
+        select(TransformArtifactBundle.manifest_storage_key)
+        .join(TransformInvocation, TransformInvocation.id == TransformArtifactBundle.invocation_id)
+        .where(
+            TransformArtifactBundle.project_id == project.id,
+            TransformArtifactBundle.manifest_storage_key.is_not(None),
+            TransformInvocation.environment_id == project.production_environment_id,
+            TransformInvocation.status == RunStatus.SUCCEEDED,
+            TransformInvocation.command.in_(("build", "run")),
+        )
+        .order_by(TransformArtifactBundle.created_at.desc())
+        .limit(1)
+    )
 
 
 async def prepare(
@@ -133,6 +164,13 @@ async def prepare(
         vars=args.get("vars") or {},
     )
 
+    defer_key = None
+    if command.command in DEFERRABLE and not environment.protected:
+        defer_key = await _production_manifest_key(session, project)
+    if not wants_defer(command.command, protected=environment.protected,
+                       has_production_state=defer_key is not None):
+        defer_key = None
+
     return PreparedRun(
         invocation_id=invocation.id,
         project_id=project.id,
@@ -144,6 +182,7 @@ async def prepare(
         timeout_seconds=TIMEOUTS.get(command.command, settings.transform_timeout_seconds),
         install_packages=_declares_packages(revision),
         project_profile_name=facts.profile,
+        defer_manifest_key=defer_key,
     )
 
 
@@ -200,21 +239,55 @@ async def run(
                 # not be installed, with dbt's own message.
                 return deps, {}
 
+        command, state_path = await _with_defer_state(
+            prepared, workspace, store,
+        )
         result = await runtime.execute(
             invocation_id=str(prepared.invocation_id),
-            command=prepared.command,
+            command=command,
             workspace=workspace,
             profile=prepared.profile,
             target_name=prepared.target_name,
             cancel_check=cancel_check,
             log_sink=log_sink,
             timeout_seconds=prepared.timeout_seconds,
+            state_path=state_path,
         )
         artifacts.update(result.artifacts)
         return result, artifacts
     finally:
         if workspace is not None:
             workspace.cleanup()
+
+
+async def _with_defer_state(
+    prepared: PreparedRun, workspace: MaterialisedWorkspace, store,
+) -> tuple[DbtCommand, str | None]:
+    """Put production's manifest where `--state` can read it, or run without.
+
+    Its own directory, never `target/`: dbt writes this run's manifest there,
+    and `--state` pointing at the file being overwritten defers to nothing.
+    A manifest that cannot be fetched means running exactly as before deferral
+    existed -- a missing convenience, not a failed run.
+    """
+    if not prepared.defer_manifest_key:
+        return prepared.command, None
+    try:
+        data = await store.get(prepared.defer_manifest_key)
+    except Exception as exc:
+        log_event(
+            logger, logging.WARNING, "transform.defer.unavailable",
+            invocation_id=str(prepared.invocation_id), error=type(exc).__name__,
+        )
+        return prepared.command, None
+    state_dir = workspace.root / "defer-state"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    (state_dir / "manifest.json").write_bytes(data)
+    log_event(
+        logger, logging.INFO, "transform.defer.enabled",
+        invocation_id=str(prepared.invocation_id), command=prepared.command.command,
+    )
+    return replace(prepared.command, defer_state=True), str(state_dir)
 
 
 async def record(

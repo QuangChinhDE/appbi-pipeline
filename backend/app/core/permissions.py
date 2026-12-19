@@ -263,9 +263,14 @@ PRESETS: dict[Role, dict[Module, set[Action]]] = {
         Module.SOURCES: "view",
         Module.DESTINATIONS: "view",
         Module.PIPELINES: "view",
-        # An analyst is the one person who legitimately needs to see the rows a
-        # model produces, and nothing else.
-        Module.TRANSFORMS: {Action.VIEW, Action.VIEW_DATA},
+        # An analyst writes models and previews what they return, in
+        # development. EDIT is what Transform gates a dev build and a file
+        # save on; production runs need OPERATE and new projects need CREATE,
+        # and an analyst holds neither -- someone else owns the warehouse
+        # connection and decides what reaches the tables dashboards read.
+        # No level on the ladder says this (`edit` carries OPERATE and
+        # CREATE), which is why it is spelled out as a set.
+        Module.TRANSFORMS: {Action.VIEW, Action.VIEW_DATA, Action.EDIT},
         Module.MONITORING: "view",
         Module.ALERTS: "view",
         Module.AUDIT: "none",

@@ -54,7 +54,9 @@ import {
   EMPTY_FILTERS, ResourceTree, type ResourceFilters,
 } from '@/components/transforms/ResourceTree';
 import { Resizer } from '@/components/transforms/Resizer';
+import { rememberLastProject } from '@/components/transforms/lastProject';
 import { useWorkspaceId } from '@/hooks/use-current-user';
+import { usePermissions } from '@/hooks/use-permissions';
 import { toastError, toastSuccess } from '@/hooks/use-toast';
 import { ApiError, transformApi } from '@/lib/api';
 import { qk } from '@/lib/queryKeys';
@@ -69,6 +71,19 @@ type CentreView = 'editor' | 'lineage';
 /** A run in one of these states is still moving, so keep polling it. */
 const ACTIVE_STATUSES = ['QUEUED', 'STARTING', 'RUNNING', 'CANCEL_REQUESTED'];
 
+/** Below `md` the explorer and the editor cannot share the width. */
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = React.useState(false);
+  React.useEffect(() => {
+    const query = window.matchMedia('(max-width: 767px)');
+    const update = () => setNarrow(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return narrow;
+}
+
 export default function TransformWorkbenchPage() {
   const params = useParams<{ id: string }>();
   const projectId = params.id;
@@ -78,6 +93,11 @@ export default function TransformWorkbenchPage() {
 
   // ── layout ──────────────────────────────────────────────────────────────
   const [explorerWidth, setExplorerWidth] = React.useState(248);
+  // On a phone one pane at a time: 248px of tree beside the editor left the
+  // editor about 140px, one word per line. The tree is the start; opening a
+  // file swaps to it, and "Files" swaps back.
+  const narrow = useNarrow();
+  const [filesOnPhone, setFilesOnPhone] = React.useState(true);
   const [outputHeight, setOutputHeight] = React.useState(220);
   const [explorerView, setExplorerView] = React.useState<ExplorerView>('project');
   const [centreView, setCentreView] = React.useState<CentreView>('editor');
@@ -120,7 +140,29 @@ export default function TransformWorkbenchPage() {
   const detail = project.data;
   const canEdit = detail?.permissions.can_edit ?? false;
   const canOperate = detail?.permissions.can_operate ?? false;
+  // Preview returns rows, and rows are VIEW_DATA. The server refuses without
+  // it; the button saying so up front beats a 403 after pressing it.
+  const { can } = usePermissions();
+  const canViewData = can('transforms', 'view_data');
   const revisionId = detail?.working_revision?.id ?? null;
+
+  React.useEffect(() => {
+    if (detail?.id) rememberLastProject(workspaceId, detail.id);
+  }, [detail?.id, workspaceId]);
+
+  // Can this person's builds land in the development schema? Asked once on
+  // open, so a key that cannot write says so before the first Build fails.
+  const devEnvironmentId = detail
+    ? (detail.environments.find((item) => item.id === detail.default_environment_id)
+      ?? detail.environments[0])?.id ?? null
+    : null;
+  const readiness = useQuery({
+    queryKey: qk.transformEnvironmentReadiness(workspaceId, projectId, devEnvironmentId ?? ''),
+    queryFn: () => transformApi.environmentReadiness(projectId, devEnvironmentId!),
+    enabled: Boolean(devEnvironmentId),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
 
   const files = useQuery({
     queryKey: qk.transformFiles(workspaceId, projectId),
@@ -237,10 +279,31 @@ export default function TransformWorkbenchPage() {
       ACTIVE_STATUSES.includes(query.state.data?.status ?? '') ? 1_500 : false,
   });
 
+  // Opening something to read is the moment to leave the tree.
+  React.useEffect(() => {
+    if (activePath || centreView === 'lineage') setFilesOnPhone(false);
+  }, [activePath, centreView]);
+
+  // The Preview tab follows the last `dbt show`, not whatever ran last. A save
+  // starts a parse; when the tab followed that, the rows somebody was reading
+  // vanished and "Running preview..." sat over a parse that was no Preview.
+  const [previewId, setPreviewId] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (invocation.data?.command === 'show') setPreviewId(invocation.data.id);
+  }, [invocation.data?.command, invocation.data?.id]);
+  const previewInvocation = useQuery({
+    queryKey: qk.transformInvocation(workspaceId, previewId ?? ''),
+    queryFn: () => transformApi.invocation(previewId!),
+    enabled: Boolean(previewId),
+    refetchInterval: (query) =>
+      ACTIVE_STATUSES.includes(query.state.data?.status ?? '') ? 1_500 : false,
+  });
+
   const logs = useQuery({
     queryKey: qk.transformInvocationLogs(workspaceId, invocationId ?? ''),
     queryFn: () => transformApi.logs(invocationId!, 0, 2000),
-    enabled: Boolean(invocationId) && outputTab === 'logs',
+    enabled: Boolean(invocationId) && outputTab === 'logs'
+      && (invocation.data?.actions.can_view_logs ?? true),
     refetchInterval: () =>
       ACTIVE_STATUSES.includes(invocation.data?.status ?? '') ? 2_000 : false,
   });
@@ -263,6 +326,7 @@ export default function TransformWorkbenchPage() {
 
   const openFile = React.useCallback(async (path: string, line?: number) => {
     setCentreView('editor');
+    setFilesOnPhone(false);  // even when it is the file already open
     setActivePath(path);
     setErrorLine(line ?? null);
     setTabs((current) =>
@@ -522,6 +586,10 @@ export default function TransformWorkbenchPage() {
     const onKeyDown = (event: KeyboardEvent) => {
       const meta = event.metaKey || event.ctrlKey;
       if (!meta) return;
+      // The editor binds the same keys and has already saved; reacting again
+      // sent a second, concurrent save that lost the race for the next
+      // revision number and surfaced as a 409.
+      if (event.defaultPrevented) return;
       if (event.key === 's') {
         event.preventDefault();
         if (event.shiftKey) saveAll.mutate();
@@ -568,7 +636,9 @@ export default function TransformWorkbenchPage() {
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {/* header */}
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[rgb(var(--border-line))] px-3">
+      {/* One row from `sm` up. On a phone the actions cannot share a row with
+          the title; held to one row they were drawn over the badges. */}
+      <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-[rgb(var(--border-line))] px-3 py-1.5 sm:h-11 sm:flex-nowrap sm:py-0">
         <Link
           href={ws('/transforms')}
           className="shrink-0 rounded-sm p-1 text-text-tertiary hover:bg-surface-2 hover:text-text-primary"
@@ -606,7 +676,7 @@ export default function TransformWorkbenchPage() {
             was long: with nothing able to shrink, the row simply overflowed and
             Build landed on top of Preview. The title yields space instead, and
             a left margin keeps the two groups apart rather than touching. */}
-        <div className="flex shrink-0 items-center gap-2 pl-3 [&>*]:shrink-0">
+        <div className="flex w-full shrink-0 items-center justify-end gap-2 sm:w-auto sm:pl-3 [&>*]:shrink-0">
           {/* The schedule was reachable by nothing: the columns, the service
               and the worker loop all existed, and no screen offered a way in.
               A badge rather than a plain button, so a project that runs on its
@@ -634,12 +704,16 @@ export default function TransformWorkbenchPage() {
               loading={saveAll.isPending}
               leadingIcon={<Save className="h-3.5 w-3.5" />}
             >
-              {t('tfw.saveAll')}{dirtyCount > 0 ? ` (${dirtyCount})` : ''}
+              {/* Icon only on a phone, where the row ran past the left edge. */}
+              <span className="hidden sm:inline">{t('tfw.saveAll')}</span>
+              {dirtyCount > 0 ? ` (${dirtyCount})` : ''}
             </Button>
           )}
           <Button
             variant="secondary" size="xs"
-            disabled={!activeResource || running}
+            disabled={!activeResource || running || !canViewData}
+            title={!canViewData ? t('tfw.previewNeedsData')
+              : !activeResource ? t('tfw.previewNeedsModel') : undefined}
             onClick={() => saveThenRun({
               command: 'show', selector: selectorFor(activeResource),
             })}
@@ -745,7 +819,7 @@ export default function TransformWorkbenchPage() {
                 onSelect: () => run.mutate({ command: 'deps' }),
               },
               {
-                id: 'docs-generate', label: 'Sinh catalog',
+                id: 'docs-generate', label: t('tf.cmd.docs'),
                 description: t('tfw.docsGenerateHint'),
                 onSelect: () => run.mutate({ command: 'docs-generate' }),
               },
@@ -772,6 +846,20 @@ export default function TransformWorkbenchPage() {
         </div>
       </header>
 
+      {readiness.data?.status === 'NOT_WRITABLE' && (
+        <div
+          role="status"
+          className="flex shrink-0 items-start gap-2 border-b border-[rgb(var(--border-line))] bg-warning/10 px-3 py-1.5 text-tiny text-warning"
+        >
+          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            {readiness.data.reason === 'TRANSFORM_SCHEMA_NO_CREATE'
+              ? t('tfw.devSchemaNoCreate', { schema: readiness.data.schema_name })
+              : t('tfw.devSchemaNoCreateSchema', { schema: readiness.data.schema_name })}
+          </span>
+        </div>
+      )}
+
       <PublishBar
         hasUnpublishedChanges={detail.has_unpublished_changes}
         activeRelease={activeRelease}
@@ -790,9 +878,15 @@ export default function TransformWorkbenchPage() {
       />
 
       {/* body */}
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         {/* explorer */}
-        <div style={{ width: explorerWidth }} className="flex shrink-0 flex-col bg-surface-1">
+        <div
+          style={narrow ? undefined : { width: explorerWidth }}
+          className={cn(
+            'flex shrink-0 flex-col bg-surface-1',
+            narrow && (filesOnPhone ? 'w-full' : 'hidden'),
+          )}
+        >
           <div className="flex h-8 shrink-0 items-center gap-0.5 border-b border-[rgb(var(--border-line))] px-1">
             {([
               ['project', 'Project'],
@@ -894,16 +988,27 @@ export default function TransformWorkbenchPage() {
           </div>
         </div>
 
-        <Resizer
-          value={explorerWidth}
-          onChange={setExplorerWidth}
-          min={180}
-          max={480}
-          label={t('tfw.resizeExplorer')}
-        />
+        {!narrow && (
+          <Resizer
+            value={explorerWidth}
+            onChange={setExplorerWidth}
+            min={180}
+            max={480}
+            label={t('tfw.resizeExplorer')}
+          />
+        )}
 
         {/* centre */}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className={cn('flex min-w-0 flex-1 flex-col', narrow && filesOnPhone && 'hidden')}>
+          {narrow && (
+            <button
+              type="button"
+              onClick={() => setFilesOnPhone(true)}
+              className="flex h-8 shrink-0 items-center gap-1.5 border-b border-[rgb(var(--border-line))] px-3 text-caption text-text-secondary hover:bg-surface-2"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> {t('tfw.files')}
+            </button>
+          )}
           {centreView === 'lineage' ? (
             <LineageView
               graph={lineage.data ?? {
@@ -959,9 +1064,15 @@ export default function TransformWorkbenchPage() {
                     errorLine={errorLine}
                     onSave={() => save.mutate(activePath)}
                     onSaveAll={() => saveAll.mutate()}
-                    onPreview={() => saveThenRun({
-                      command: 'show', selector: selectorFor(activeResource),
-                    })}
+                    onPreview={() => {
+                      if (!canViewData) {
+                        toastError(null, t('tfw.previewNeedsData'));
+                        return;
+                      }
+                      saveThenRun({
+                        command: 'show', selector: selectorFor(activeResource),
+                      });
+                    }}
                   />
                 ) : (
                   <WelcomePane
@@ -989,6 +1100,7 @@ export default function TransformWorkbenchPage() {
               tab={outputTab}
               onTabChange={setOutputTab}
               invocation={invocation.data ?? null}
+              previewInvocation={previewInvocation.data ?? null}
               problems={problems.data?.problems ?? []}
               parseStatus={detail.parse_status}
               compiled={compiled.data ?? null}
@@ -1020,7 +1132,8 @@ export default function TransformWorkbenchPage() {
 
         {/* inspector */}
         {inspectorId && (
-          <div className="w-80 shrink-0">
+          // A 320px side panel is the whole of a phone: lay it over instead.
+          <div className={narrow ? 'absolute inset-0 z-20 bg-surface-1' : 'w-80 shrink-0'}>
             <ResourceInspector
               resource={inspector.data ?? null}
               loading={inspector.isLoading}
@@ -1077,7 +1190,9 @@ export default function TransformWorkbenchPage() {
           project={detail}
           open={scheduleOpen}
           onClose={() => setScheduleOpen(false)}
-          canEdit={canEdit}
+          // A schedule runs unattended against production, so changing it
+          // needs OPERATE as well as EDIT -- the server says the same.
+          canEdit={canEdit && canOperate}
         />
       )}
 

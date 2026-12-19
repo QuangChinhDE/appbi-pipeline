@@ -535,6 +535,16 @@ export interface WarehouseConnection {
 }
 
 /** Where a project runs, and as whom. Development and production are real. */
+/** Whether this person's builds in an environment have somewhere to land. */
+export interface TransformEnvironmentReadiness {
+  environment_id: string;
+  /** The schema checked: the caller's own under PER_USER. */
+  schema_name: string;
+  status: 'WRITABLE' | 'NOT_WRITABLE' | 'UNKNOWN';
+  /** A product code naming why; never an upstream message. */
+  reason: string | null;
+}
+
 export interface TransformEnvironment {
   id: string;
   name: string;

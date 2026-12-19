@@ -10,11 +10,13 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import {
   ChevronRight, CircleDot, FolderGit2, GitBranch, Package, Plus,
 } from 'lucide-react';
 
+import { lastProjectKey } from '@/components/transforms/lastProject';
 import { EmptyState, ErrorState, TableSkeleton, isPermissionDenied } from '@/components/ui/Feedback';
 import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -73,6 +75,27 @@ export default function TransformsPage() {
   // Memoised because `?? []` allocates a fresh array each render, which would
   // make the stats below recompute on every keystroke in the search box.
   const projects = React.useMemo(() => data?.items ?? [], [data?.items]);
+
+  // Somebody coming to Transform to work wants their project, not a list of
+  // them -- the way Dataform opens the repository you were last in. Once per
+  // browser session, so "back to all projects" from the workbench stays on
+  // the list instead of bouncing straight back.
+  const router = useRouter();
+  React.useEffect(() => {
+    if (!data || debounced) return;
+    try {
+      const landed = `appbi:tf:landed:${workspaceId}`;
+      if (window.sessionStorage.getItem(landed)) return;
+      window.sessionStorage.setItem(landed, '1');
+      const last = window.localStorage.getItem(lastProjectKey(workspaceId));
+      const target = data.items.find((item) => item.id === last)
+        ?? (data.items.length === 1 ? data.items[0] : undefined);
+      if (target) router.replace(ws(`/transforms/${target.id}`));
+    } catch {
+      // Storage blocked: the list is a fine place to land.
+    }
+  }, [data, debounced, workspaceId, router, ws]);
+
   const stats = React.useMemo(() => {
     const unpublished = projects.filter((item) => item.has_unpublished_changes).length;
     const broken = projects.filter((item) => item.parse_status === 'ERROR').length;
@@ -207,7 +230,9 @@ function ProjectRow({ project }: { project: Transform }) {
           <span className="hidden shrink-0 text-tiny text-text-tertiary sm:block">
             {t('tf.list.releaseShort', { n: project.active_release.release_number })}
           </span>
-        ) : (
+        ) : project.has_unpublished_changes ? null : (
+          // The badge above already says it; saying it twice in one row
+          // reads as two different problems.
           <span className="hidden shrink-0 text-tiny text-text-quaternary sm:block">
             {t('tf.list.unpublished')}
           </span>

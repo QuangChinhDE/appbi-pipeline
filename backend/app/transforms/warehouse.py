@@ -444,3 +444,95 @@ def _verify_bigquery(
             for field in table.schema
         ],
     )
+
+
+# ── can this key write where development builds? ──────────────────────────
+
+WRITABLE = "WRITABLE"
+NOT_WRITABLE = "NOT_WRITABLE"
+UNKNOWN = "UNKNOWN"
+
+
+@dataclass(slots=True)
+class Writability:
+    status: str
+    schema_name: str
+    #: A product code naming *why*, for the UI's wording. Never a driver string.
+    reason: str | None = None
+
+
+def writability_from_privileges(
+    *, schema_exists: bool, can_create_in_schema: bool, can_create_schema: bool,
+) -> tuple[str, str | None]:
+    """The verdict from three privilege facts, kept pure so it can be tested.
+
+    dbt creates a missing schema before it builds into it, so a schema that
+    does not exist yet is writable exactly when the key may create schemas.
+    That case is the normal one for a per-person development schema the first
+    time somebody opens the project.
+    """
+    if schema_exists:
+        if can_create_in_schema:
+            return WRITABLE, None
+        return NOT_WRITABLE, "TRANSFORM_SCHEMA_NO_CREATE"
+    if can_create_schema:
+        return WRITABLE, None
+    return NOT_WRITABLE, "TRANSFORM_DATABASE_NO_CREATE_SCHEMA"
+
+
+async def check_writable(
+    connector_key: str,
+    configuration: dict[str, Any],
+    *,
+    schema_name: str,
+) -> Writability:
+    """Whether this key can build into `schema_name`, asked without writing.
+
+    The obvious probe -- create a table, drop it -- leaves a schema behind in
+    somebody's warehouse every time a project is opened, and fails noisily for
+    a reason the person did not cause. Asking the catalogue costs one round
+    trip and changes nothing. Where the warehouse has no cheap way to answer,
+    the answer is UNKNOWN rather than a guess in either direction.
+    """
+    if connector_key == "destination-postgres":
+        return await asyncio.to_thread(_writable_postgres, configuration, schema_name)
+    # BigQuery answers "may this principal create tables in this dataset" only
+    # through IAM policy evaluation that spans project, dataset and group
+    # membership; reading the dataset's own ACL would say no to a key whose
+    # access comes from a project-level role. Unknown is the honest answer.
+    return Writability(status=UNKNOWN, schema_name=schema_name,
+                       reason="TRANSFORM_WRITABILITY_UNCHECKED")
+
+
+def _writable_postgres(configuration: dict[str, Any], schema_name: str) -> Writability:
+    try:
+        with _postgres_connect(configuration) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "select exists(select 1 from pg_namespace where nspname = %s)",
+                    (schema_name,),
+                )
+                exists = bool(cursor.fetchone()[0])
+                in_schema = False
+                if exists:
+                    cursor.execute(
+                        "select has_schema_privilege(current_user, %s, 'CREATE')",
+                        (schema_name,),
+                    )
+                    in_schema = bool(cursor.fetchone()[0])
+                cursor.execute(
+                    "select has_database_privilege("
+                    "current_user, current_database(), 'CREATE')"
+                )
+                create_schema = bool(cursor.fetchone()[0])
+    except Exception:
+        # Unreachable is not the same finding as forbidden, and the
+        # connection's own Verify is where an unreachable warehouse is
+        # reported with its detail.
+        return Writability(status=UNKNOWN, schema_name=schema_name,
+                           reason="TRANSFORM_WAREHOUSE_UNREACHABLE")
+    status, reason = writability_from_privileges(
+        schema_exists=exists, can_create_in_schema=in_schema,
+        can_create_schema=create_schema,
+    )
+    return Writability(status=status, schema_name=schema_name, reason=reason)

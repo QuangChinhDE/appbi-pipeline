@@ -19,11 +19,13 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowRight, CheckCircle2, PlayCircle, Plus, Users } from 'lucide-react';
 
 import { organizationApi } from '@/lib/api';
 import { formatRelative } from '@/lib/format';
+import { useCurrentUser } from '@/hooks/use-current-user';
 import { usePermissions } from '@/hooks/use-permissions';
 import { toastError, toastSuccess } from '@/hooks/use-toast';
 import { useI18n } from '@/providers/LanguageProvider';
@@ -49,7 +51,9 @@ function slugify(raw: string): string {
 export default function WorkspaceChooserPage() {
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
+  const router = useRouter();
   const { canOrg } = usePermissions();
+  const { data: me } = useCurrentUser();
 
   const [creating, setCreating] = React.useState(false);
   const [draft, setDraft] = React.useState({ name: '', slug: '' });
@@ -85,6 +89,32 @@ export default function WorkspaceChooserPage() {
     onError: (caught) => { setDropping(null); toastError(caught); },
   });
 
+  const data = overview.data;
+  const administersMembers = Boolean(data?.administers_members);
+  // Failing first, then busiest: the order somebody scanning this reads in.
+  const rows = [...(data?.workspaces ?? [])].sort((a, b) =>
+    ((b.failing_count ?? 0) - (a.failing_count ?? 0))
+    || ((b.pipeline_count ?? 0) - (a.pipeline_count ?? 0)));
+  const single = rows.length === 1;
+  // Nothing to choose and nothing to administer here: the page is one more
+  // click between signing in and working. Walk straight in -- once per
+  // browser session, so coming back here on purpose stays here.
+  // Only once who-you-are has loaded: before that every canOrg() is false, and
+  // an administrator would be walked out of the page they came to use.
+  const onlyEntry = me && !me.is_platform_admin && single && !administersMembers
+    && !canOrg('create') && !canOrg('delete')
+    ? rows[0].id : null;
+  React.useEffect(() => {
+    if (!onlyEntry) return;
+    try {
+      if (window.sessionStorage.getItem('appbi:ws:landed')) return;
+      window.sessionStorage.setItem('appbi:ws:landed', '1');
+    } catch {
+      return; // Storage blocked: the chooser is a fine place to stay.
+    }
+    router.replace(`/workspaces/${onlyEntry}/overview`);
+  }, [onlyEntry, router]);
+
   if (overview.error) {
     return (
       <ErrorState
@@ -94,14 +124,6 @@ export default function WorkspaceChooserPage() {
       />
     );
   }
-
-  const data = overview.data;
-  const administersMembers = Boolean(data?.administers_members);
-  // Failing first, then busiest: the order somebody scanning this reads in.
-  const rows = [...(data?.workspaces ?? [])].sort((a, b) =>
-    ((b.failing_count ?? 0) - (a.failing_count ?? 0))
-    || ((b.pipeline_count ?? 0) - (a.pipeline_count ?? 0)));
-  const single = rows.length === 1;
 
   return (
     <div className="space-y-4">

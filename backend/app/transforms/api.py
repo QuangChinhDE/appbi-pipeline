@@ -43,7 +43,8 @@ from app.transforms.models import (
 )
 from app.transforms.schemas import (
     BranchView, CompiledView, CompletionsView, ConnectionCreate, ConnectionUpdate,
-    ConnectionView, DocEntry, EnvironmentUpdate, EnvironmentView, FacetsView,
+    ConnectionView, DocEntry, EnvironmentReadinessView, EnvironmentUpdate,
+    EnvironmentView, FacetsView,
     FileBatchRequest, FileContentView, FileCreateRequest, FileDeleteRequest,
     FileMoveRequest, FileSaveRequest, FileTreeView, GenerateModelRequest,
     GitCheckoutRequest, GitCommitRequest, GitConfigureRequest, GitDiffView,
@@ -600,6 +601,29 @@ async def list_environments(project_id: uuid.UUID, session: SessionDep, ctx: Ctx
             user_id=ctx.user_id,
         ))
     return out
+
+
+@router.get(
+    "/{project_id}/environments/{environment_id}/readiness",
+    response_model=EnvironmentReadinessView,
+)
+async def environment_readiness(
+    project_id: uuid.UUID,
+    environment_id: uuid.UUID,
+    session: SessionDep,
+    ctx: CtxDep,
+):
+    """Can this person's builds land in this environment's schema?
+
+    Asked when the workbench opens, so a key that cannot write says so before
+    somebody's first Build fails at execution time with a driver message.
+    """
+    project = await project_service.get(session, ctx, project_id)
+    ctx.require(Module.TRANSFORMS, Action.VIEW)
+    environment = await environment_service.get(session, project, environment_id)
+    return await environment_service.readiness(
+        session, ctx, project, environment,
+    )
 
 
 @router.patch(
@@ -1804,7 +1828,13 @@ async def invocation_detail(
                 key=lambda item: (item.status.lower() not in ("error", "fail"), item.name),
             )
         ],
-        preview=(invocation.technical_metadata or {}).get("preview"),
+        # The rows a Preview returned are data, whoever pressed the button. A
+        # colleague with VIEW but not VIEW_DATA sees that the run happened and
+        # how it went, never what it returned.
+        preview=(
+            (invocation.technical_metadata or {}).get("preview")
+            if ctx.can(Module.TRANSFORMS, Action.VIEW_DATA) else None
+        ),
     )
 
 
@@ -1842,6 +1872,10 @@ async def invocation_logs(
 ):
     invocation = await invocation_service.get(session, ctx, invocation_id)
     ctx.require(Module.TRANSFORMS, Action.VIEW)
+    if invocation_service.output_is_data(invocation):
+        # `dbt show --output json` prints the rows into its log stream, so the
+        # log of a Preview is the data under another name.
+        ctx.require(Module.TRANSFORMS, Action.VIEW_DATA)
     lines, next_cursor, has_more, total = await executor.fetch_logs(
         session, invocation, cursor=cursor, limit=limit,
     )
@@ -1918,6 +1952,9 @@ async def _invocation_view(
             "can_retry": can_operate and invocation.status.value in (
                 "FAILED", "FAILED_TO_START", "CANCELLED", "TIMED_OUT",
             ),
-            "can_view_logs": True,
+            "can_view_logs": (
+                not invocation_service.output_is_data(invocation)
+                or ctx.can(Module.TRANSFORMS, Action.VIEW_DATA)
+            ),
         },
     )

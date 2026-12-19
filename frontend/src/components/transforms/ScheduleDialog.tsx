@@ -192,7 +192,11 @@ export function ScheduleDialog({
           </p>
         )}
 
-        <div className="flex justify-end gap-2 border-t border-[rgb(var(--border-line))] pt-4">
+        <div className="flex items-center justify-end gap-2 border-t border-[rgb(var(--border-line))] pt-4">
+          {/* A greyed-out Save with no reason reads as a broken form. */}
+          {!canEdit && (
+            <p className="mr-auto text-tiny text-text-tertiary">{t('tfsch.saveDenied')}</p>
+          )}
           <Button variant="ghost" onClick={onClose}>{t('tfsch.cancel')}</Button>
           <Button
             variant="primary"

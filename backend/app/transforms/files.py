@@ -26,6 +26,7 @@ from typing import Any
 import yaml
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.db import utcnow
 from app.core.errors import ConflictError, NotFoundError, ValidationError
@@ -198,6 +199,25 @@ class FileChange:
     from_path: str | None = None
 
 
+async def lock_project(session: AsyncSession, project: TransformProject) -> None:
+    """Serialise writers of one project's revisions until the transaction ends.
+
+    Numbering is max()+1 and the save checks the working revision first --
+    both read-then-write. Two saves at once (two tabs, or the editor and the
+    page both answering Ctrl+S) read the same state; the loser hit
+    uq_transform_revision_number and the person saw "That name already
+    exists". Under the row lock the second waits, then re-reads the working
+    revision the first one committed.
+    """
+    working = await session.scalar(
+        select(TransformProject.working_revision_id)
+        .where(TransformProject.id == project.id)
+        .with_for_update()
+    )
+    # What the row says now, without marking the object dirty.
+    set_committed_value(project, "working_revision_id", working)
+
+
 async def apply_changes(
     session: AsyncSession,
     project: TransformProject,
@@ -221,6 +241,9 @@ async def apply_changes(
     if not changes:
         raise ValidationError("Nothing to save.", code="TRANSFORM_SAVE_EMPTY")
 
+    # Before the staleness check, not after: a second save that waited here
+    # must compare against what the first one wrote.
+    await lock_project(session, project)
     current = await working_revision(session, project)
     if expected_revision_id is not None and expected_revision_id != current.id:
         raise ConflictError(
@@ -331,6 +354,7 @@ async def _new_revision(
     git_commit_sha: str | None = None,
     git_branch: str | None = None,
 ) -> TransformProjectRevision:
+    await lock_project(session, project)
     number = (
         await session.scalar(
             select(TransformProjectRevision.revision_number)

@@ -93,7 +93,7 @@ async def create(
     development_schema: str | None = None,
     production_schema: str | None = None,
     source_schema: str = "raw",
-    per_user_schemas: bool = False,
+    per_user_schemas: bool = True,
     with_examples: bool = True,
     files: dict[str, bytes] | None = None,
     git_commit_sha: str | None = None,
@@ -244,6 +244,13 @@ async def update(
     timezone: str | None = None,
 ) -> TransformProject:
     ctx.require(Module.TRANSFORMS, Action.EDIT)
+    if any(value is not None for value in (
+        schedule_type, schedule_config, schedule_command, timezone,
+    )):
+        # A schedule runs unattended against production; arranging that is an
+        # operator's act, not part of writing a model. Timezone is in the set
+        # because it moves when the schedule fires.
+        ctx.require(Module.TRANSFORMS, Action.OPERATE)
 
     if name is not None:
         label = name.strip()

@@ -33,7 +33,7 @@ import type {
   ResourceDetail, ResourceFacets, ResourcePage, SaveResult,
   SqlImportAnalysis, SqlImportDecision, SqlImportFile, SqlImportResult,
   Transform,
-  TransformDetail, TransformEnvironment, TransformInvocation,
+  TransformDetail, TransformEnvironment, TransformEnvironmentReadiness, TransformInvocation,
   TransformInvocationDetail, TransformLineage, TransformLogPage,
   TransformProblems, TransformRelease, TransformSearch, TransformSystem,
   WarehouseBrowse, WarehouseConnection,
@@ -681,6 +681,10 @@ export const transformApi = {
   // environments
   environments: (id: string) =>
     get<TransformEnvironment[]>(`/transforms/${id}/environments`),
+  /** Asked of the catalogue, never by writing: can my builds land here? */
+  environmentReadiness: (id: string, environmentId: string) =>
+    get<TransformEnvironmentReadiness>(
+      `/transforms/${id}/environments/${environmentId}/readiness`),
   updateEnvironment: (id: string, environmentId: string, body: {
     name?: string; connection_id?: string; target_name?: string;
     schema_name?: string; schema_strategy?: 'STATIC' | 'PER_USER';

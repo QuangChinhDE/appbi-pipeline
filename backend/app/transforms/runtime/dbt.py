@@ -98,6 +98,7 @@ class DbtRuntime:
         cancel_check: CancelCheck,
         log_sink: LogSink | None = None,
         timeout_seconds: int | None = None,
+        state_path: str | None = None,
     ) -> DbtResult:
         """Run one command in an already-materialised workspace.
 
@@ -112,6 +113,7 @@ class DbtRuntime:
             profiles_dir=str(workspace.profiles_dir),
             project_dir=str(workspace.project_dir),
             target_path=str(workspace.target_path),
+            state_path=state_path,
         )
         env = security.subprocess_env(
             profiles_dir=workspace.profiles_dir,
@@ -441,6 +443,26 @@ def _error_code(cancelled: bool, timed_out: bool, command: str) -> str:
     return f"TRANSFORM_{command.upper().replace('-', '_')}_FAILED"
 
 
+def _with_column_order(payload: dict[str, Any]) -> dict[str, Any]:
+    """Record the query's column order as a list beside the rows.
+
+    The preview is stored in a JSONB column, and JSONB keeps object keys
+    sorted by length then bytes -- so every row read back has its columns
+    shuffled away from the SELECT the person wrote. A list survives intact.
+    """
+    rows = next(
+        (payload[key] for key in ("show", "data", "rows") if isinstance(payload.get(key), list)),
+        [],
+    )
+    columns: list[str] = []
+    for row in rows:
+        if isinstance(row, dict):
+            columns.extend(key for key in row if key not in columns)
+    if columns:
+        payload = {**payload, "columns": columns}
+    return payload
+
+
 def _preview(stdout: str) -> dict[str, Any] | None:
     """Recover the JSON document `dbt show` prints among its log lines.
 
@@ -453,7 +475,7 @@ def _preview(stdout: str) -> dict[str, Any] | None:
         if isinstance(payload, dict) and any(
             key in payload for key in ("data", "rows", "show")
         ):
-            return payload
+            return _with_column_order(payload)
         return None
 
     with contextlib.suppress(ValueError):

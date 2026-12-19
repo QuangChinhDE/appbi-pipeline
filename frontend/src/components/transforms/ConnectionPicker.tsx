@@ -3,20 +3,17 @@
 /**
  * Choose a warehouse key, or enter a new one.
  *
- * Two steps, in this order: a kind of system, then a connection to it. The
- * order matters -- somebody creating their first project may have no Destination
- * yet, and a picker that starts from "which Destination" has nothing to show
- * them.
- *
- * A key that is named and listed is a key that gets reused, which is why an
- * existing connection is the first thing offered rather than an empty form.
+ * An existing connection is the first and usually only thing offered: each
+ * one already knows which system it is, so asking "which system?" first was a
+ * question with no new information in it -- and showed an adapter version
+ * nobody choosing a warehouse needs. The system is asked only when it is
+ * genuinely unknown: when a new connection is being made, or none exists yet.
  */
 
 import * as React from 'react';
 import { Check, CircleAlert, KeyRound, Loader2, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { ApiError, transformApi } from '@/lib/api';
@@ -41,55 +38,17 @@ export function ConnectionPicker({
     systems.length === 1 ? systems[0].connector_key : null,
   );
   const [creating, setCreating] = React.useState(false);
-
-  const available = React.useMemo(
-    () => connections.filter((item) => !system || item.connector_key === system),
-    [connections, system],
-  );
+  // With nothing to pick from, making one is the only way forward.
+  const making = creating || connections.length === 0;
+  const labelOf = (key: string) =>
+    systems.find((item) => item.connector_key === key)?.label ?? key;
 
   return (
     <div className="space-y-3">
-      <div>
-        <p className="mb-1.5 text-caption font-emphasis text-text-primary">
-          {t('tf.conn.warehouse')}
-        </p>
-        {/* Cards, not pills: this is the step where somebody chooses which
-            warehouse their project runs on, and two small chips adrift in a
-            desktop-width row read as an afterthought. The adapter and dbt
-            versions were already in the response and never shown. */}
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {systems.map((item) => (
-            <button
-              key={item.connector_key}
-              type="button"
-              disabled={disabled}
-              onClick={() => { setSystem(item.connector_key); setCreating(false); }}
-              className={cn(
-                'flex flex-col gap-1 rounded-lg border p-3 text-left transition-colors',
-                'disabled:cursor-not-allowed disabled:opacity-50',
-                system === item.connector_key
-                  ? 'border-brand bg-brand/5'
-                  : 'border-[rgb(var(--border-line))] hover:bg-surface-2',
-              )}
-            >
-              <span className="text-small font-emphasis text-text-primary">
-                {item.label}
-              </span>
-              {item.adapter && (
-                <span className="font-mono text-tiny text-text-tertiary">
-                  {item.adapter}
-                  {item.adapter_version ? ` ${item.adapter_version}` : ''}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {system && !creating && (
+      {!making && (
         <div>
           <div className="mb-1.5 flex items-center justify-between">
-            <p className="text-caption font-emphasis text-text-primary">{t('tf.conn.connect')}</p>
+            <p className="text-caption font-emphasis text-text-primary">{t('tf.conn.pick')}</p>
             <Button
               variant="ghost" size="xs" disabled={disabled}
               onClick={() => setCreating(true)}
@@ -98,14 +57,8 @@ export function ConnectionPicker({
               {t('tf.conn.new')}
             </Button>
           </div>
-
-          {available.length === 0 ? (
-            <p className="rounded-md bg-surface-2 px-3 py-3 text-caption text-text-tertiary">
-              {t('tf.conn.emptyHint')}
-            </p>
-          ) : (
             <ul className="space-y-1">
-              {available.map((connection) => (
+              {connections.map((connection) => (
                 <li key={connection.id}>
                   <button
                     type="button"
@@ -123,15 +76,11 @@ export function ConnectionPicker({
                       <p className="truncate text-caption font-emphasis text-text-primary">
                         {connection.name}
                       </p>
-                      {connection.account && (
-                        <p className="truncate text-tiny text-text-tertiary">
-                          {connection.account}
-                        </p>
-                      )}
+                      <p className="truncate text-tiny text-text-tertiary">
+                        {labelOf(connection.connector_key)}
+                        {connection.account ? ` · ${connection.account}` : ''}
+                      </p>
                     </div>
-                    {connection.is_default && (
-                      <Badge variant="subtle" size="xs">{t('tf.conn.existing')}</Badge>
-                    )}
                     {connection.verification_status === 'FAILED' && (
                       <CircleAlert
                         className="h-3.5 w-3.5 shrink-0 text-danger"
@@ -145,20 +94,57 @@ export function ConnectionPicker({
                 </li>
               ))}
             </ul>
-          )}
         </div>
       )}
 
-      {system && creating && (
-        <NewConnectionForm
-          system={systems.find((item) => item.connector_key === system)!}
-          onCancel={() => setCreating(false)}
-          onCreated={(connection) => {
-            setCreating(false);
-            onCreated();
-            onChange(connection.id);
-          }}
-        />
+      {making && (
+        <div className="space-y-3">
+          {connections.length === 0 && (
+            <p className="rounded-md bg-surface-2 px-3 py-2.5 text-caption text-text-secondary">
+              {t('tf.conn.noneYet')}
+            </p>
+          )}
+          {/* Only here is the kind of system an open question. One system:
+              nothing to ask. */}
+          {systems.length > 1 && (
+            <div>
+              <p className="mb-1.5 text-caption font-emphasis text-text-primary">
+                {t('tf.conn.warehouse')}
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {systems.map((item) => (
+                  <button
+                    key={item.connector_key}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => setSystem(item.connector_key)}
+                    className={cn(
+                      'rounded-lg border p-3 text-left text-small font-emphasis text-text-primary transition-colors',
+                      'disabled:cursor-not-allowed disabled:opacity-50',
+                      system === item.connector_key
+                        ? 'border-brand bg-brand/5'
+                        : 'border-[rgb(var(--border-line))] hover:bg-surface-2',
+                    )}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {system && (
+            <NewConnectionForm
+              key={system}
+              system={systems.find((item) => item.connector_key === system)!}
+              onCancel={connections.length ? () => setCreating(false) : undefined}
+              onCreated={(connection) => {
+                setCreating(false);
+                onCreated();
+                onChange(connection.id);
+              }}
+            />
+          )}
+        </div>
       )}
     </div>
   );
@@ -168,7 +154,8 @@ function NewConnectionForm({
   system, onCancel, onCreated,
 }: {
   system: TransformSystem;
-  onCancel: () => void;
+  /** Absent when there is nothing to go back to. */
+  onCancel?: () => void;
   onCreated: (connection: WarehouseConnection) => void;
 }) {
   const { t } = useI18n();
@@ -315,9 +302,11 @@ function NewConnectionForm({
       )}
 
       <div className="flex justify-end gap-2 pt-1">
-        <Button variant="ghost" size="sm" type="button" onClick={onCancel}>
-          {t('tf.conn.cancel')}
-        </Button>
+        {onCancel && (
+          <Button variant="ghost" size="sm" type="button" onClick={onCancel}>
+            {t('tf.conn.cancel')}
+          </Button>
+        )}
         <Button
           variant="primary" size="sm" type="submit" loading={saving}
           leadingIcon={saving
