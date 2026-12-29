@@ -104,6 +104,12 @@ class Parent:
     #: state. Unset, every parent record is iterated on every sync. Must be
     #: one of the parent's cursor candidates.
     changed_since: str | None = None
+    #: The optional setting that names the only parent id(s) to read. Filled
+    #: in, the ids replace the walk over every parent; empty, every parent is
+    #: read. Published as `metadata.appbi_scopes`, which the embedded engine
+    #: applies (`with_scoped_partitions`) and which names the partition
+    #: `parent_id`, so `partition_field` has to be `parent_id` too.
+    narrowed_by: str | None = None
 
 
 @dataclass(frozen=True)
@@ -381,6 +387,18 @@ class ExtapiConnector:
                     raise ValueError(
                         f"{self.app}.{stream.name}: changed_since needs the child to be "
                         "incremental; its state is where the parent's mark is kept")
+            if stream.parent and stream.parent.narrowed_by:
+                setting = next((f for f in self.body_fields
+                                if f.name == stream.parent.narrowed_by), None)
+                if setting is None or setting.required:
+                    raise ValueError(
+                        f"{self.app}.{stream.name}: narrowed_by "
+                        f"{stream.parent.narrowed_by!r} is not an optional setting here")
+                if stream.parent.partition_field != "parent_id":
+                    raise ValueError(
+                        f"{self.app}.{stream.name}: a narrowed stream's "
+                        "partition_field must be 'parent_id', the name the "
+                        "engine gives the ids it is narrowed to")
             if stream.parent and stream.parent.stream not in names:
                 raise ValueError(
                     f"{self.app}.{stream.name}: parent {stream.parent.stream!r} "
@@ -464,6 +482,13 @@ def _error_handler(connector: ExtapiConnector) -> dict[str, Any]:
     }
 
 
+def _narrowing(connector: ExtapiConnector) -> set[str]:
+    """Settings that pick parents. They choose which requests are made, so
+    they are not sent as body fields."""
+    return {s.parent.narrowed_by for s in connector.streams
+            if s.parent and s.parent.narrowed_by}
+
+
 def _requester(connector: ExtapiConnector, stream: ExtapiStream) -> dict[str, Any]:
     return {
         "type": "HttpRequester",
@@ -481,7 +506,7 @@ def _requester(connector: ExtapiConnector, stream: ExtapiStream) -> dict[str, An
                         # An optional setting left empty is left out: it
                         # renders None, which the CDK drops from the body.
                         else "{{ config.get('" + f.name + "') or None }}")
-               for f in connector.body_fields},
+               for f in connector.body_fields if f.name not in _narrowing(connector)},
             **stream.body,
             **_keyset_body(stream),
         },
@@ -916,6 +941,8 @@ def compile_manifest(connector: ExtapiConnector) -> dict[str, Any]:
          and not s.before and not s.keyset),
         connector.streams[0].name,
     )
+    scopes = {s.name: {"config_key": s.parent.narrowed_by}
+              for s in connector.streams if s.parent and s.parent.narrowed_by}
     return {
         "version": MANIFEST_VERSION,
         "type": "DeclarativeSource",
@@ -927,6 +954,7 @@ def compile_manifest(connector: ExtapiConnector) -> dict[str, Any]:
             "connection_specification": connection_specification(connector),
             "documentation_url": connector.docs_url,
         },
+        **({"metadata": {"appbi_scopes": scopes}} if scopes else {}),
     }
 
 

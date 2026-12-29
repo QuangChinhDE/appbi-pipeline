@@ -384,6 +384,52 @@ def test_lead_username_is_optional_and_never_looked_up_bare() -> None:
             "{{ config.get('username') or None }}"), name
 
 
+def test_bpm_reads_every_service_when_none_is_named() -> None:
+    """`job/list` refuses a missing service_id (400 `service_id_required`,
+    measured 2026-12-29), so an empty setting walks `services` instead of
+    sending a request without one."""
+    from app.adapters.airbyte_protocol.protocol import with_scoped_partitions
+    from app.connectors.base_vn._extapi import connection_specification
+
+    bpm = BY_KEY["source-base-bpm"]
+    assert "service_id" not in connection_specification(bpm)["required"]
+    manifest = compile_manifest(bpm)
+    for empty in ({}, {"service_id": ""}, {"service_id": None}):
+        assert with_scoped_partitions(manifest, empty) == manifest
+    retriever = manifest["definitions"]["streams"]["job"]["retriever"]
+    assert retriever["requester"]["request_body_json"]["service_id"] == (
+        "{{ stream_partition.parent_id }}")
+    parent = retriever["partition_router"]["parent_stream_configs"][0]
+    assert (parent["stream"]["name"], parent["partition_field"]) == ("service", "parent_id")
+    service = manifest["definitions"]["streams"]["service"]["retriever"]["requester"]
+    assert "service_id" not in service["request_body_json"]
+
+
+def test_bpm_reads_only_the_service_that_is_named() -> None:
+    from app.adapters.airbyte_protocol.protocol import with_scoped_partitions
+
+    manifest = compile_manifest(BY_KEY["source-base-bpm"])
+    job = with_scoped_partitions(manifest, {"service_id": "Ab12"})[
+        "definitions"]["streams"]["job"]["retriever"]
+    assert job["partition_router"] == {
+        "type": "ListPartitionRouter", "values": ["Ab12"], "cursor_field": "parent_id"}
+    assert "request_body_data" not in job["requester"]
+
+
+def test_a_narrowing_setting_must_be_optional_and_declared() -> None:
+    from dataclasses import replace
+
+    bpm = BY_KEY["source-base-bpm"]
+    required = tuple(replace(f, required=True) for f in bpm.body_fields)
+    for fields in ((), required):
+        with pytest.raises(ValueError, match="narrowed_by"):
+            replace(bpm, body_fields=fields).validate()
+    wrong = tuple(replace(s, parent=replace(s.parent, partition_field="service_id"))
+                  if s.parent else s for s in bpm.streams)
+    with pytest.raises(ValueError, match="partition_field"):
+        replace(bpm, streams=wrong).validate()
+
+
 def test_a_required_body_field_still_compiles_as_before() -> None:
     """Only an optional field changes form; Project's required `user_id` must
     still be looked up directly so a missing value fails loudly."""

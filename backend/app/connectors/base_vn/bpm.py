@@ -1,8 +1,9 @@
-"""Base BPM 3.0 — services, and the jobs of one service the workspace picks.
+"""Base BPM 3.0 — services, and the jobs of every service, or of one.
 
 Shaped after `docs/base-api/base_bpm.yaml`: two streams, `service` (`services`)
-and `job` (`job/list`), with the service whose jobs are read entered once as
-`service_id` in the source settings and sent in every request body.
+and `job` (`job/list`). `job/list` answers for one service at a time, so jobs
+are read once per service; `service_id` in the source settings, when filled
+in, narrows that to the one service named.
 
 Measured on 2026-10-19 against `extapis.base.vn/bpm`:
 
@@ -10,6 +11,11 @@ Measured on 2026-10-19 against `extapis.base.vn/bpm`:
 * `job/list` without `status` returns every status; `per_page` caps at 100;
   `next_cursor` is sent back verbatim as `cursor` and is null on the last page
 * a key without a scope is refused 403 `scope_required`
+
+Measured on 2026-12-29 on base.vn: `job/list` has no "every service" form.
+`service_id` absent, null or empty is 400 `service_id_required`, and an id the
+key cannot see (`0` included) is 404 `not_found`. `services` lists active
+services only, so jobs of a deactivated service are not read.
 
 Kept from the measured connector rather than the YAML, because the YAML's
 choices lose data:
@@ -28,7 +34,7 @@ allowlisted under Service settings -> Public API.
 
 from __future__ import annotations
 
-from ._extapi import BodyField, ExtapiConnector, ExtapiStream, Incremental, nullable
+from ._extapi import BodyField, ExtapiConnector, ExtapiStream, Incremental, Parent, nullable
 
 #: The largest page `job/list` accepts.
 JOB_PAGE_SIZE = 100
@@ -67,8 +73,8 @@ JOB_PROPERTIES = {
 BPM = ExtapiConnector(
     app="bpm",
     title="BPM 3.0",
-    summary="Services and the jobs of one chosen service from Base BPM.",
-    summary_vi="Service và job của một service được chọn từ Base BPM.",
+    summary="Services and their jobs from Base BPM, for every service or one you choose.",
+    summary_vi="Service và job từ Base BPM, của mọi service hoặc một service được chọn.",
     docs_url="https://bpm.base.vn/",
     key_help=(
         "The BPM API key (X-API-TOKEN), issued in the platform Settings app. "
@@ -85,8 +91,21 @@ BPM = ExtapiConnector(
             name="service_id",
             title="Service ID",
             title_vi="ID service",
-            description="The BPM service whose jobs are read. Listed by the service stream.",
-            description_vi="Service BPM cần đọc job. Danh sách id có ở stream service.",
+            description=(
+                "Optional. Leave it empty to read the jobs of every active service, "
+                "one or more requests per service. Fill in one id, from Service "
+                "settings -> Public API, to read only that service. If a pipeline "
+                "has already synced jobs incrementally, clear its cursor after "
+                "changing this, or older jobs of the other services are skipped."
+            ),
+            description_vi=(
+                "Không bắt buộc. Để trống để đọc job của mọi service đang hoạt "
+                "động, mỗi service ít nhất một request. Điền một id, lấy ở Service "
+                "settings -> Public API, để chỉ đọc service đó. Nếu pipeline đã "
+                "từng đồng bộ job kiểu incremental, hãy xóa cursor sau khi đổi ô "
+                "này, nếu không job cũ của các service khác sẽ bị bỏ qua."
+            ),
+            required=False,
         ),
     ),
     streams=(
@@ -106,7 +125,10 @@ BPM = ExtapiConnector(
             path="job/list",
             extract=("jobs",),
             primary_key=("id",),
+            parent=Parent(stream="service", partition_field="parent_id",
+                          narrowed_by="service_id"),
             body={
+                "service_id": "{{ stream_partition.parent_id }}",
                 "per_page": JOB_PAGE_SIZE,
                 # Not cosmetic. The first page defaults to `newest` (creation
                 # order) while every cursor page walks last-update order, so a
